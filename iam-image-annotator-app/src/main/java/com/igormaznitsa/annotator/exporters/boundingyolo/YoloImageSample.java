@@ -28,6 +28,11 @@ record YoloImageSample(Path imagePath, BufferedImage baseImage, long pHash,
         .collect(Collectors.toMap(YoloObjectLabel::classId, ignored -> 1, Integer::sum));
   }
 
+  Map<ClassSizeKey, Integer> classSizeCounts() {
+    return this.labels.stream()
+        .collect(Collectors.toMap(ClassSizeKey::of, ignored -> 1, Integer::sum));
+  }
+
   Map<ImageZone, Integer> zoneDistribution() {
     return this.labels.stream()
         .collect(Collectors.toMap(

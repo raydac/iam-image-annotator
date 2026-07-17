@@ -1,4 +1,5 @@
 ## 1. Implementation Progress
+- 2026-07-17: YOLO train/val splitter now uses iterative multi-label stratification (Sechidis) over similarity clusters on class×size strata (small/medium/large); rare/singleton strata prefer train, validation is topped up only from strata that remain in train, and strata are never left only in validation.
 - 2026-05-30: Reviewed clean working tree and Maven app module; fixed remaining no-arg locale-sensitive case conversion/formatting in UI and model helper code.
 - 2026-05-30: Reworked magic-wand contour tracing to emit ordered border-edge polygons and added regression coverage for simple, non-crossing wand output.
 - 2026-05-30: Added a translucent glass-pane spinner while opening PNG sessions so slow image decoding no longer looks like an application freeze.
@@ -27,7 +28,7 @@
 - 2026-06-12: Annotation labels are class names and may repeat on the same image; editor operations target per-zone internal keys instead.
 - 2026-06-12: New shapes default to unique `class_N` labels; sticky reuse still applies for user-chosen names like `coin` when labeling multiple objects of the same class.
 - 2026-06-12: YOLO bounding export normalizes class names to `[a-z0-9_]+` by trimming, lowercasing, and replacing spaces/invalid runs with underscores.
-- 2026-06-13: YOLO bounding splitter now caps validation assignment at the 20% image target when similarity clusters fit, preventing accidental near-50/50 train/val exports.
+- 2026-06-13: YOLO bounding splitter caps validation at 20% when clusters fit (later replaced by iterative stratification on 2026-07-17).
 - 2026-06-13: Annotated PNG opening now streams only metadata and embedded base-image chunks, skipping the large display raster after `iBSE` is found.
 - 2026-06-13: File menu save actions now have host-OS menu accelerators: Save, Save as, and Save All use Command on macOS and Ctrl on Linux/Windows.
 - 2026-06-13: File menu now has Exit with host-appropriate accelerator and the same unsaved-data confirmation as window close.
@@ -56,9 +57,9 @@
 - `MainFrame` runs long open/save tasks through a `SwingWorker` plus reusable `ProgressGlassPane`; existing-open tabs are selected immediately.
 - `FileTreePanel.refresh()` rebuilds from disk while restoring expanded folder paths and still-existing selections.
 - Annotated-image exporter API lives in `exporters.api`; shared exporter helpers live in `exporters.common`; each concrete exporter keeps its implementation classes in its own `exporters.<name>` subpackage.
-- YOLO dataset exporters skip plain/unannotated images, write Ultralytics layout `images/train`, `images/val`, `labels/train`, `labels/val`, export base images as JPEG quality 95, write `data.yaml`, and use `YoloDatasetSplitter` to keep similar images in the same train/val split.
+- YOLO dataset exporters skip plain/unannotated images, write Ultralytics layout `images/train`, `images/val`, `labels/train`, `labels/val`, export base images as JPEG quality 95, write `data.yaml`, and use `YoloDatasetSplitter` for similarity-aware iterative stratification over class×size bins (80/20).
 - YOLO bounding export writes boxes for visible rectangles, polygons, OBBs, and pose boxes; OBB export writes visible OBB corners; segmentation export writes visible rectangles, polygons, and OBBs as polygon coordinate rows.
-- YOLO validation split is target-capped at 20% of exported annotated images; oversized visually similar clusters stay together and may make validation smaller rather than overfilling it.
+- YOLO validation is capped at ~20% of images; near-duplicate clusters stay together; rare/singleton class×size strata prefer train; val top-up only moves clusters whose strata remain represented in train.
 - YOLO class IDs are built from normalized export class names; source annotation labels are not rewritten.
 - `AnnotationEntry.id()` is the exported class label and is not unique; use `AnnotationEntry.key()` for selection, mutation, layer ordering, locking, visibility, and UI hit-test identity.
 - Editor view toggles use `ImageViewToggle`; canvas-only display state such as grid and class labels lives on `ImageCanvas`.
@@ -74,9 +75,10 @@
 - Some Swing UI methods return `null` internally for optional UI state; consider tightening to `Optional` where it improves call-site clarity.
 
 ## 4. Current Work In Progress
-- YOLO dataset exporters cover bounding, OBB, and segmentation; app module tests pass.
+- None.
 
 ## 5. Known Issues & Limitations
+- YOLO export may leave validation empty when every image is a distinct singleton class×size stratum (singletons stay in train by design).
 - No changelog file is present in the project root.
 
 ## 6. Open Questions & Pending Decisions

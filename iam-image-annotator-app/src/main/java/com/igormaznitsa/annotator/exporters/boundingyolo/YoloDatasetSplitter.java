@@ -1,18 +1,26 @@
 package com.igormaznitsa.annotator.exporters.boundingyolo;
 
-import static java.util.Comparator.comparingInt;
+import static java.util.Objects.requireNonNull;
 
 import com.igormaznitsa.annotator.exporters.common.DisjointSet;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+/**
+ * Builds an 80/20 train/validation split for YOLO export.
+ *
+ * <p>Near-duplicate images stay in the same split via similarity clustering. Clusters are then
+ * assigned with iterative multi-label stratification (Sechidis et al.) over class×size strata, so
+ * rare classes and object-area bins follow target proportions instead of drifting apart between
+ * train and validation.
+ */
 public final class YoloDatasetSplitter {
 
   private static final double TRAIN_RATIO = 0.80d;
@@ -28,37 +36,88 @@ public final class YoloDatasetSplitter {
       return new YoloDatasetSplit(List.of(), List.of());
     }
 
-    final List<ClusterStats> clusters = this.sortedClusters(samples);
-    final Map<Integer, Integer> totalClassCounts = this.totalClassCounts(samples);
-    final SplitStats train = SplitStats.forRatio(samples, TRAIN_RATIO);
-    final SplitStats validation = SplitStats.forRatio(samples, VALIDATION_RATIO);
+    final List<ClusterStats> clusters = this.buildClusters(samples);
+    final SplitStats train = SplitStats.train(samples);
+    final SplitStats validation = SplitStats.validation(samples);
+    final Desire desire = Desire.of(clusters, train, validation);
     final List<ClusterStats> trainClusters = new ArrayList<>();
     final List<ClusterStats> validationClusters = new ArrayList<>();
+    final Set<ClusterStats> remaining = new LinkedHashSet<>(clusters);
 
-    for (final ClusterStats cluster : clusters) {
-      if (validation.canAccept(cluster)) {
-        validation.add(cluster);
-        validationClusters.add(cluster);
-      } else {
-        train.add(cluster);
-        trainClusters.add(cluster);
+    while (!remaining.isEmpty()) {
+      final ClassSizeKey rarest = this.rarestRemainingStratum(remaining);
+      final List<ClusterStats> withStratum = remaining.stream()
+          .filter(cluster -> cluster.contains(rarest))
+          .sorted(this.clusterOrder())
+          .toList();
+
+      for (final ClusterStats cluster : withStratum) {
+        if (!remaining.contains(cluster)) {
+          continue;
+        }
+
+        final SplitStats target = this.chooseSplit(cluster, rarest, train, validation, desire);
+        this.assign(cluster, target, target == train ? trainClusters : validationClusters, desire);
+        remaining.remove(cluster);
       }
     }
 
-    this.rebalanceEmptySplits(train, validation, trainClusters, validationClusters);
-    this.ensureClassCoverage(totalClassCounts.keySet(), train, validation, trainClusters,
-        validationClusters);
+    this.topUpValidation(train, validation, trainClusters, validationClusters);
+    this.ensureTrainStrataCoverage(train, validation, trainClusters, validationClusters);
     return new YoloDatasetSplit(this.samplesOf(trainClusters), this.samplesOf(validationClusters));
   }
 
-  private List<ClusterStats> sortedClusters(final List<YoloImageSample> samples) {
-    final Map<Integer, Integer> totalClassCounts = this.totalClassCounts(samples);
-    return this.buildClusters(samples).stream()
-        .sorted(Comparator
-            .comparingInt((ClusterStats cluster) -> cluster.rarestClassCount(totalClassCounts))
-            .thenComparing(comparingInt(ClusterStats::distinctClassCount).reversed())
-            .thenComparing(comparingInt(ClusterStats::objectCount).reversed()))
-        .toList();
+  private SplitStats chooseSplit(final ClusterStats cluster,
+                                 final ClassSizeKey focus,
+                                 final SplitStats train,
+                                 final SplitStats validation,
+                                 final Desire desire) {
+    if (!validation.canAccept(cluster)) {
+      return train;
+    }
+
+    final double trainNeed = desire.remaining(train, focus);
+    final double validationNeed = desire.remaining(validation, focus);
+    if (validationNeed > trainNeed) {
+      return validation;
+    }
+    if (trainNeed > validationNeed) {
+      return train;
+    }
+
+    final double trainCapacity = desire.remainingCapacity(train);
+    final double validationCapacity = desire.remainingCapacity(validation);
+    return validationCapacity > trainCapacity ? validation : train;
+  }
+
+  private void assign(final ClusterStats cluster,
+                      final SplitStats target,
+                      final List<ClusterStats> targetClusters,
+                      final Desire desire) {
+    target.add(cluster);
+    targetClusters.add(cluster);
+    desire.consume(target, cluster);
+  }
+
+  private ClassSizeKey rarestRemainingStratum(final Set<ClusterStats> remaining) {
+    final Map<ClassSizeKey, Integer> remainingObjects = new HashMap<>();
+    for (final ClusterStats cluster : remaining) {
+      cluster.classSizeCounts.forEach(
+          (key, count) -> remainingObjects.merge(key, count, Integer::sum));
+    }
+
+    return remainingObjects.entrySet().stream()
+        .min(Comparator
+            .comparingInt(Map.Entry<ClassSizeKey, Integer>::getValue)
+            .thenComparing(Map.Entry::getKey))
+        .map(Map.Entry::getKey)
+        .orElseThrow();
+  }
+
+  private Comparator<ClusterStats> clusterOrder() {
+    return Comparator.comparingInt(ClusterStats::imageCount)
+        .thenComparingInt(ClusterStats::objectCount)
+        .thenComparing(cluster -> cluster.samples.getFirst().imagePath().toString());
   }
 
   private List<ClusterStats> buildClusters(final List<YoloImageSample> samples) {
@@ -117,93 +176,150 @@ public final class YoloDatasetSplitter {
     return leftNorm == 0.0d || rightNorm == 0.0d ? 0.0d : dot / (leftNorm * rightNorm);
   }
 
-  private void rebalanceEmptySplits(final SplitStats train,
-                                    final SplitStats validation,
-                                    final List<ClusterStats> trainClusters,
-                                    final List<ClusterStats> validationClusters) {
-    if (validationClusters.isEmpty() && trainClusters.size() > 1
-        && trainClusters.stream().anyMatch(validation::canAccept)) {
-      this.moveSmallestCluster(train, validation, trainClusters, validationClusters);
+  /**
+   * Fills validation up to its image target using train clusters whose class×size strata remain in
+   * train after the move. Singleton strata stay in train rather than being dumped into validation.
+   */
+  private void topUpValidation(final SplitStats train,
+                               final SplitStats validation,
+                               final List<ClusterStats> trainClusters,
+                               final List<ClusterStats> validationClusters) {
+    while (true) {
+      final ClusterStats cluster = trainClusters.stream()
+          .filter(validation::canAccept)
+          .filter(candidate -> this.remainsRepresentedInTrain(candidate, train))
+          .min(this.clusterOrder())
+          .orElse(null);
+      if (cluster == null) {
+        break;
+      }
+
+      train.remove(cluster);
+      validation.add(cluster);
+      trainClusters.remove(cluster);
+      validationClusters.add(cluster);
     }
+
     if (trainClusters.isEmpty() && validationClusters.size() > 1) {
-      this.moveSmallestCluster(validation, train, validationClusters, trainClusters);
+      validationClusters.stream()
+          .min(this.clusterOrder())
+          .ifPresent(cluster -> {
+            validation.remove(cluster);
+            train.add(cluster);
+            validationClusters.remove(cluster);
+            trainClusters.add(cluster);
+          });
     }
   }
 
-  private void ensureClassCoverage(final Set<Integer> classes,
-                                   final SplitStats train,
-                                   final SplitStats validation,
-                                   final List<ClusterStats> trainClusters,
-                                   final List<ClusterStats> validationClusters) {
-    for (final Integer classId : classes) {
-      if (!validation.classCounts.containsKey(classId)
-          && train.classCounts.getOrDefault(classId, 0) > 1) {
-        this.moveClassCluster(classId, train, validation, trainClusters, validationClusters);
-      }
-      if (!train.classCounts.containsKey(classId)
-          && validation.classCounts.getOrDefault(classId, 0) > 1) {
-        this.moveClassCluster(classId, validation, train, validationClusters, trainClusters);
-      }
+  private boolean remainsRepresentedInTrain(final ClusterStats cluster, final SplitStats train) {
+    return cluster.classSizeCounts.entrySet().stream()
+        .allMatch(entry -> train.classSizeCounts.getOrDefault(entry.getKey(), 0) - entry.getValue()
+            > 0);
+  }
+
+  private void ensureTrainStrataCoverage(final SplitStats train,
+                                         final SplitStats validation,
+                                         final List<ClusterStats> trainClusters,
+                                         final List<ClusterStats> validationClusters) {
+    final Set<ClassSizeKey> missingFromTrain = new HashSet<>(validation.classSizeCounts.keySet());
+    missingFromTrain.removeAll(train.classSizeCounts.keySet());
+
+    for (final ClassSizeKey key : missingFromTrain.stream().sorted().toList()) {
+      validationClusters.stream()
+          .filter(cluster -> cluster.contains(key))
+          .min(this.clusterOrder())
+          .ifPresent(cluster -> {
+            validation.remove(cluster);
+            train.add(cluster);
+            validationClusters.remove(cluster);
+            trainClusters.add(cluster);
+          });
     }
-  }
-
-  private void moveSmallestCluster(final SplitStats source,
-                                   final SplitStats target,
-                                   final List<ClusterStats> sourceClusters,
-                                   final List<ClusterStats> targetClusters) {
-    final ClusterStats cluster = sourceClusters.stream()
-        .filter(target::canAccept)
-        .min(Comparator.comparingInt(ClusterStats::imageCount))
-        .orElseThrow();
-    source.remove(cluster);
-    target.add(cluster);
-    sourceClusters.remove(cluster);
-    targetClusters.add(cluster);
-  }
-
-  private void moveClassCluster(final int classId,
-                                final SplitStats source,
-                                final SplitStats target,
-                                final List<ClusterStats> sourceClusters,
-                                final List<ClusterStats> targetClusters) {
-    sourceClusters.stream()
-        .filter(cluster -> cluster.classCounts.containsKey(classId))
-        .filter(target::canAccept)
-        .filter(cluster -> source.classCounts.getOrDefault(classId, 0)
-            - cluster.classCounts.getOrDefault(classId, 0) > 0)
-        .min(Comparator.comparingInt(ClusterStats::imageCount))
-        .ifPresent(cluster -> {
-          source.remove(cluster);
-          target.add(cluster);
-          sourceClusters.remove(cluster);
-          targetClusters.add(cluster);
-        });
-  }
-
-  private Map<Integer, Integer> totalClassCounts(final List<YoloImageSample> samples) {
-    return samples.stream()
-        .flatMap(sample -> sample.labels().stream())
-        .collect(Collectors.toMap(YoloObjectLabel::classId, ignored -> 1, Integer::sum));
   }
 
   private List<YoloImageSample> samplesOf(final List<ClusterStats> clusters) {
     return clusters.stream().flatMap(cluster -> cluster.samples.stream()).toList();
   }
 
+  private static final class Desire {
+
+    private final Map<SplitStats, Double> remainingCapacity;
+    private final Map<SplitStats, Map<ClassSizeKey, Double>> remainingStratumDesire;
+
+    private Desire(final Map<SplitStats, Double> remainingCapacity,
+                   final Map<SplitStats, Map<ClassSizeKey, Double>> remainingStratumDesire) {
+      this.remainingCapacity = remainingCapacity;
+      this.remainingStratumDesire = remainingStratumDesire;
+    }
+
+    static Desire of(final List<ClusterStats> clusters,
+                     final SplitStats train,
+                     final SplitStats validation) {
+      final int totalImages = clusters.stream().mapToInt(ClusterStats::imageCount).sum();
+      final Map<ClassSizeKey, Integer> stratumObjects = stratumObjects(clusters);
+
+      final Map<SplitStats, Double> capacity = new HashMap<>();
+      capacity.put(train, totalImages * TRAIN_RATIO);
+      capacity.put(validation, totalImages * VALIDATION_RATIO);
+
+      final Map<SplitStats, Map<ClassSizeKey, Double>> stratumDesire = new HashMap<>();
+      stratumDesire.put(train, scaled(stratumObjects, TRAIN_RATIO));
+      stratumDesire.put(validation, scaled(stratumObjects, VALIDATION_RATIO));
+
+      return new Desire(capacity, stratumDesire);
+    }
+
+    private static Map<ClassSizeKey, Integer> stratumObjects(final List<ClusterStats> clusters) {
+      final Map<ClassSizeKey, Integer> objects = new HashMap<>();
+      for (final ClusterStats cluster : clusters) {
+        cluster.classSizeCounts.forEach((key, count) -> objects.merge(key, count, Integer::sum));
+      }
+      return objects;
+    }
+
+    private static Map<ClassSizeKey, Double> scaled(final Map<ClassSizeKey, Integer> counts,
+                                                    final double ratio) {
+      return counts.entrySet().stream()
+          .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue() * ratio));
+    }
+
+    double remaining(final SplitStats split, final ClassSizeKey key) {
+      return this.remainingStratumDesire.get(split).getOrDefault(key, 0.0d);
+    }
+
+    double remainingCapacity(final SplitStats split) {
+      return this.remainingCapacity.getOrDefault(split, 0.0d);
+    }
+
+    void consume(final SplitStats split, final ClusterStats cluster) {
+      this.remainingCapacity.merge(split, (double) -cluster.imageCount, Double::sum);
+      final Map<ClassSizeKey, Double> stratumDesire = this.remainingStratumDesire.get(split);
+      cluster.classSizeCounts.forEach(
+          (key, count) -> stratumDesire.merge(key, (double) -count, Double::sum));
+    }
+  }
+
   private static final class SplitStats {
 
     private final int targetImages;
-    private final Map<Integer, Integer> classCounts = new HashMap<>();
-    private final Map<ImageZone, Integer> zoneCounts = new EnumMap<>(ImageZone.class);
-    private final Map<BoundingBoxSize, Integer> sizeCounts = new EnumMap<>(BoundingBoxSize.class);
+    private final boolean validation;
+    private final Map<ClassSizeKey, Integer> classSizeCounts = new HashMap<>();
     private int imageCount;
 
-    private SplitStats(final List<YoloImageSample> samples, final double ratio) {
+    private SplitStats(final List<YoloImageSample> samples,
+                       final double ratio,
+                       final boolean validation) {
       this.targetImages = targetImageCount(samples.size(), ratio);
+      this.validation = validation;
     }
 
-    static SplitStats forRatio(final List<YoloImageSample> samples, final double ratio) {
-      return new SplitStats(samples, ratio);
+    static SplitStats train(final List<YoloImageSample> samples) {
+      return new SplitStats(samples, TRAIN_RATIO, false);
+    }
+
+    static SplitStats validation(final List<YoloImageSample> samples) {
+      return new SplitStats(samples, VALIDATION_RATIO, true);
     }
 
     private static int targetImageCount(final int totalImages, final double ratio) {
@@ -227,20 +343,16 @@ public final class YoloDatasetSplitter {
 
     void add(final ClusterStats cluster) {
       this.imageCount += cluster.imageCount;
-      addAll(this.classCounts, cluster.classCounts);
-      addAll(this.zoneCounts, cluster.zoneDistribution);
-      addAll(this.sizeCounts, cluster.sizeDistribution);
+      addAll(this.classSizeCounts, cluster.classSizeCounts);
     }
 
     void remove(final ClusterStats cluster) {
       this.imageCount -= cluster.imageCount;
-      subtractAll(this.classCounts, cluster.classCounts);
-      subtractAll(this.zoneCounts, cluster.zoneDistribution);
-      subtractAll(this.sizeCounts, cluster.sizeDistribution);
+      subtractAll(this.classSizeCounts, cluster.classSizeCounts);
     }
 
     boolean canAccept(final ClusterStats cluster) {
-      return this.imageCount + cluster.imageCount <= this.targetImages;
+      return !this.validation || this.imageCount + cluster.imageCount <= this.targetImages;
     }
   }
 
@@ -249,17 +361,13 @@ public final class YoloDatasetSplitter {
     private final List<YoloImageSample> samples;
     private final int imageCount;
     private final int objectCount;
-    private final Map<Integer, Integer> classCounts;
-    private final Map<ImageZone, Integer> zoneDistribution;
-    private final Map<BoundingBoxSize, Integer> sizeDistribution;
+    private final Map<ClassSizeKey, Integer> classSizeCounts;
 
     private ClusterStats(final List<YoloImageSample> samples) {
-      this.samples = List.copyOf(samples);
+      this.samples = List.copyOf(requireNonNull(samples, "samples"));
       this.imageCount = samples.size();
       this.objectCount = samples.stream().mapToInt(YoloImageSample::objectCount).sum();
-      this.classCounts = aggregate(samples, YoloImageSample::classCounts);
-      this.zoneDistribution = aggregate(samples, YoloImageSample::zoneDistribution);
-      this.sizeDistribution = aggregate(samples, YoloImageSample::bboxSizeDistribution);
+      this.classSizeCounts = aggregate(samples, YoloImageSample::classSizeCounts);
     }
 
     private static <K> Map<K, Integer> aggregate(
@@ -270,23 +378,16 @@ public final class YoloDatasetSplitter {
       return result;
     }
 
+    boolean contains(final ClassSizeKey key) {
+      return this.classSizeCounts.containsKey(key);
+    }
+
     int imageCount() {
       return this.imageCount;
     }
 
     int objectCount() {
       return this.objectCount;
-    }
-
-    int distinctClassCount() {
-      return this.classCounts.size();
-    }
-
-    int rarestClassCount(final Map<Integer, Integer> totalClassCounts) {
-      return this.classCounts.keySet().stream()
-          .mapToInt(classId -> totalClassCounts.getOrDefault(classId, Integer.MAX_VALUE))
-          .min()
-          .orElse(Integer.MAX_VALUE);
     }
   }
 }
