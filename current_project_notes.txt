@@ -1,4 +1,5 @@
 ## 1. Implementation Progress
+- 2026-07-28: Root `README.md` rewritten with supported features, build (`mvn package`), and start (`exec:exec` / shaded JAR) instructions.
 - 2026-07-28: YOLO segmentation export resolves segment polygons by annotation type (pose uses box quad, not keypoints); `data.yaml` includes `task: segment` and `nc`; added regression tests for rect/OBB/pose/hidden/degenerate polygons.
 - 2026-05-30: Reviewed clean working tree and Maven app module; fixed remaining no-arg locale-sensitive case conversion/formatting in UI and model helper code.
 - 2026-05-30: Reworked magic-wand contour tracing to emit ordered border-edge polygons and added regression coverage for simple, non-crossing wand output.
