@@ -38,6 +38,11 @@ public final class SegmentYoloImageExporter extends AbstractYoloDatasetExporter 
   }
 
   @Override
+  protected List<String> additionalDataYamlLines(final Map<String, Integer> classIds) {
+    return List.of("task: segment", "nc: " + classIds.size());
+  }
+
+  @Override
   protected List<YoloRawLabel> rawLabelsOf(final AnnotationDocument document) {
     return document.entries().stream()
         .filter(AnnotationEntry::visible)
@@ -47,7 +52,7 @@ public final class SegmentYoloImageExporter extends AbstractYoloDatasetExporter 
   }
 
   private Optional<YoloRawLabel> toRawLabel(final AnnotationEntry entry) {
-    final List<NormPoint> points = this.segmentPoints(entry.coords());
+    final List<NormPoint> points = this.segmentPoints(entry);
     if (points.size() < MIN_SEGMENT_POINTS) {
       return Optional.empty();
     }
@@ -58,13 +63,15 @@ public final class SegmentYoloImageExporter extends AbstractYoloDatasetExporter 
             bounds));
   }
 
-  private List<NormPoint> segmentPoints(final AnnotationCoords coords) {
-    if (!coords.corners().isEmpty()) {
-      return coords.corners();
-    }
-    if (!coords.points().isEmpty()) {
-      return coords.points();
-    }
+  private List<NormPoint> segmentPoints(final AnnotationEntry entry) {
+    return switch (entry.type()) {
+      case RECTANGLE, POSE2D -> this.rectangleSegmentPoints(entry.coords());
+      case POLYGON -> entry.coords().points();
+      case OBB -> entry.coords().corners();
+    };
+  }
+
+  private List<NormPoint> rectangleSegmentPoints(final AnnotationCoords coords) {
     if (coords.x() == null || coords.y() == null || coords.width() == null
         || coords.height() == null || coords.width() <= 0.0d || coords.height() <= 0.0d) {
       return List.of();

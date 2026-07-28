@@ -282,11 +282,16 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
         StandardCharsets.UTF_8);
   }
 
+  protected List<String> additionalDataYamlLines(final Map<String, Integer> classIds) {
+    return List.of();
+  }
+
   private List<String> dataYamlLines(final Map<String, Integer> classIds) {
     final List<String> lines = new ArrayList<>();
     lines.add("path: .");
     lines.add("train: images/train");
     lines.add("val: images/val");
+    lines.addAll(this.additionalDataYamlLines(classIds));
     lines.add("");
     lines.add("names:");
     classIds.entrySet().stream()

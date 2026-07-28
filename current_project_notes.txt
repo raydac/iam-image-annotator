@@ -1,5 +1,5 @@
 ## 1. Implementation Progress
-- 2026-07-17: YOLO train/val splitter now uses iterative multi-label stratification (Sechidis) over similarity clusters on class×size strata (small/medium/large); rare/singleton strata prefer train, validation is topped up only from strata that remain in train, and strata are never left only in validation.
+- 2026-07-28: YOLO segmentation export resolves segment polygons by annotation type (pose uses box quad, not keypoints); `data.yaml` includes `task: segment` and `nc`; added regression tests for rect/OBB/pose/hidden/degenerate polygons.
 - 2026-05-30: Reviewed clean working tree and Maven app module; fixed remaining no-arg locale-sensitive case conversion/formatting in UI and model helper code.
 - 2026-05-30: Reworked magic-wand contour tracing to emit ordered border-edge polygons and added regression coverage for simple, non-crossing wand output.
 - 2026-05-30: Added a translucent glass-pane spinner while opening PNG sessions so slow image decoding no longer looks like an application freeze.
@@ -58,7 +58,7 @@
 - `FileTreePanel.refresh()` rebuilds from disk while restoring expanded folder paths and still-existing selections.
 - Annotated-image exporter API lives in `exporters.api`; shared exporter helpers live in `exporters.common`; each concrete exporter keeps its implementation classes in its own `exporters.<name>` subpackage.
 - YOLO dataset exporters skip plain/unannotated images, write Ultralytics layout `images/train`, `images/val`, `labels/train`, `labels/val`, export base images as JPEG quality 95, write `data.yaml`, and use `YoloDatasetSplitter` for similarity-aware iterative stratification over class×size bins (80/20).
-- YOLO bounding export writes boxes for visible rectangles, polygons, OBBs, and pose boxes; OBB export writes visible OBB corners; segmentation export writes visible rectangles, polygons, and OBBs as polygon coordinate rows.
+- YOLO bounding export writes boxes for visible rectangles, polygons, OBBs, and pose boxes; OBB export writes visible OBB corners; segmentation export writes visible rectangles, polygons, and OBBs as polygon coordinate rows and maps pose boxes to four-corner polygons (not keypoints).
 - YOLO validation is capped at ~20% of images; near-duplicate clusters stay together; rare/singleton class×size strata prefer train; val top-up only moves clusters whose strata remain represented in train.
 - YOLO class IDs are built from normalized export class names; source annotation labels are not rewritten.
 - `AnnotationEntry.id()` is the exported class label and is not unique; use `AnnotationEntry.key()` for selection, mutation, layer ordering, locking, visibility, and UI hit-test identity.

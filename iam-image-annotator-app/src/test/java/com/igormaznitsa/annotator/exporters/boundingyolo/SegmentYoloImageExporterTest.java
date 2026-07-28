@@ -1,7 +1,8 @@
 package com.igormaznitsa.annotator.exporters.boundingyolo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
@@ -51,7 +52,124 @@ class SegmentYoloImageExporterTest {
     assertEquals(
         List.of("7 0.100000 0.200000 0.400000 0.200000 0.400000 0.600000 0.100000 0.600000"),
         Files.readAllLines(dataset.resolve("labels").resolve("train").resolve("mask.txt")));
-    assertFalse(Files.exists(dataset.resolve("images").resolve("train").resolve("mask.png")));
+    assertTrue(Files.exists(dataset.resolve("images").resolve("train").resolve("mask.jpg")));
+    assertEquals(
+        List.of(
+            "path: .",
+            "train: images/train",
+            "val: images/val",
+            "task: segment",
+            "nc: 1",
+            "",
+            "names:",
+            "  7: wing_part"),
+        Files.readAllLines(dataset.resolve("data.yaml")));
+  }
+
+  @Test
+  void exportsRectangleAndObbAsFourPointPolygons() throws IOException {
+    final Path image = this.writePlainImage("mixed.png");
+    final Path dataset = this.tempDir.resolve("dataset");
+    final EditorSession session = EditorSession.fromImage(image, this.solidImage());
+    session.document().add(new AnnotationEntry(
+        "box",
+        AnnotationType.RECTANGLE,
+        "#00FF00",
+        AnnotationCoords.rectangle(0.1, 0.2, 0.3, 0.4)));
+    session.document().add(new AnnotationEntry(
+        "tile",
+        AnnotationType.OBB,
+        "#FF0000",
+        AnnotationCoords.obb(List.of(
+            NormPoint.of(0.5, 0.1),
+            NormPoint.of(0.9, 0.1),
+            NormPoint.of(0.9, 0.5),
+            NormPoint.of(0.5, 0.5)))));
+
+    new SegmentYoloImageExporter(0, ignored -> true, path -> Optional.of(session))
+        .exportImages(List.of(image), dataset, ignored -> {
+        });
+
+    assertEquals(
+        List.of(
+            "0 0.100000 0.200000 0.400000 0.200000 0.400000 0.600000 0.100000 0.600000",
+            "1 0.500000 0.100000 0.900000 0.100000 0.900000 0.500000 0.500000 0.500000"),
+        Files.readAllLines(dataset.resolve("labels").resolve("train").resolve("mixed.txt")));
+  }
+
+  @Test
+  void exportsPoseBoxInsteadOfKeypointPolygon() throws IOException {
+    final Path image = this.writePlainImage("pose.png");
+    final Path dataset = this.tempDir.resolve("dataset");
+    final EditorSession session = EditorSession.fromImage(image, this.solidImage());
+    session.document().add(new AnnotationEntry(
+        "person",
+        AnnotationType.POSE2D,
+        "#00FF00",
+        AnnotationCoords.pose(
+            0.1,
+            0.2,
+            0.3,
+            0.4,
+            List.of(
+                NormPoint.of(0.15, 0.25),
+                NormPoint.of(0.2, 0.3),
+                NormPoint.of(0.25, 0.35)))));
+
+    new SegmentYoloImageExporter(4, ignored -> true, path -> Optional.of(session))
+        .exportImages(List.of(image), dataset, ignored -> {
+        });
+
+    assertEquals(
+        List.of("4 0.100000 0.200000 0.400000 0.200000 0.400000 0.600000 0.100000 0.600000"),
+        Files.readAllLines(dataset.resolve("labels").resolve("train").resolve("pose.txt")));
+  }
+
+  @Test
+  void skipsHiddenAnnotations() throws IOException {
+    final Path image = this.writePlainImage("hidden.png");
+    final Path dataset = this.tempDir.resolve("dataset");
+    final EditorSession session = EditorSession.fromImage(image, this.solidImage());
+    session.document().add(new AnnotationEntry(
+        "visible",
+        AnnotationType.RECTANGLE,
+        "#00FF00",
+        AnnotationCoords.rectangle(0.1, 0.1, 0.2, 0.2)));
+    session.document().add(new AnnotationEntry(
+        "hidden",
+        AnnotationType.RECTANGLE,
+        "#FF0000",
+        AnnotationCoords.rectangle(0.5, 0.5, 0.2, 0.2),
+        false,
+        false));
+
+    new SegmentYoloImageExporter(0, ignored -> true, path -> Optional.of(session))
+        .exportImages(List.of(image), dataset, ignored -> {
+        });
+
+    assertEquals(
+        List.of("0 0.100000 0.100000 0.300000 0.100000 0.300000 0.300000 0.100000 0.300000"),
+        Files.readAllLines(dataset.resolve("labels").resolve("train").resolve("hidden.txt")));
+  }
+
+  @Test
+  void skipsDegeneratePolygonsWithFewerThanThreePoints() throws IOException {
+    final Path image = this.writePlainImage("line.png");
+    final Path dataset = this.tempDir.resolve("dataset");
+    final EditorSession session = EditorSession.fromImage(image, this.solidImage());
+    session.document().add(new AnnotationEntry(
+        "line",
+        AnnotationType.POLYGON,
+        "#00FF00",
+        AnnotationCoords.polygon(List.of(
+            NormPoint.of(0.1, 0.1),
+            NormPoint.of(0.2, 0.2)))));
+
+    assertThrows(
+        IOException.class,
+        () -> new SegmentYoloImageExporter(0, ignored -> true, path -> Optional.of(session))
+            .exportImages(List.of(image), dataset, ignored -> {
+            }));
   }
 
   private Path writePlainImage(final String fileName) throws IOException {
