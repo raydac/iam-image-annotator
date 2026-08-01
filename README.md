@@ -52,7 +52,8 @@ Shared YOLO behavior:
 
 - Skips plain / unannotated images and hidden regions
 - Includes open unsaved editor tabs
-- Train/val split ~80/20 with similarity-aware stratification
+- Train/val split ~80/20 with similarity-aware stratification over perceptual class-variant crops (near-exact duplicates
+  stay together; rare variants prefer train)
 - Base images written as JPEG (quality 95)
 - Class map confirmation dialog before writing files
 
@@ -60,7 +61,8 @@ Segmentation mapping: rectangles and pose boxes → 4-corner polygons; polygons 
 
 ### Other UI
 
-- Folder file tree with refresh and multi-select helpers (`Edit → Select all non annotated`, `Select images by class`)
+- Folder file tree with refresh and multi-select helpers (`Edit → Select all non annotated`, `Select images by class`,
+  `Search all classes`)
 - Settings: choose installed Swing Look & Feel (remembered)
 - Progress overlay for long open / save / export operations
 

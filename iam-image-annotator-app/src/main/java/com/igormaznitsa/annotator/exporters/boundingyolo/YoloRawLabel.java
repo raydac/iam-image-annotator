@@ -15,11 +15,12 @@ public record YoloRawLabel(
     requireNonNull(bounds, "bounds");
   }
 
-  public YoloObjectLabel toObjectLabel(final int classId) {
+  public YoloObjectLabel toObjectLabel(final int classId, final long cropHash) {
     return YoloObjectLabel.of(
         this.className,
         classId,
         this.labelLineFormatter.apply(classId),
-        this.bounds);
+        this.bounds,
+        cropHash);
   }
 }

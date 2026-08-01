@@ -1,4 +1,6 @@
 ## 1. Implementation Progress
+- 2026-08-01: YOLO train/val split now perceptual-hashes each object crop into class variants: near-exact crop duplicates stay in the same split, stratification uses class×variant, and rare/singleton variants prefer train (never val-only when train can hold them).
+- 2026-08-01: Edit > Search all classes scans selected tree images/folders (same expansion as export), collects unique annotation class names case-insensitively, and shows a scrollable results dialog.
 - 2026-07-28: Root `README.md` rewritten with supported features, build (`mvn package`), and start (`exec:exec` / shaded JAR) instructions.
 - 2026-07-28: YOLO segmentation export resolves segment polygons by annotation type (pose uses box quad, not keypoints); `data.yaml` includes `task: segment` and `nc`; added regression tests for rect/OBB/pose/hidden/degenerate polygons.
 - 2026-05-30: Reviewed clean working tree and Maven app module; fixed remaining no-arg locale-sensitive case conversion/formatting in UI and model helper code.
@@ -58,9 +60,10 @@
 - `MainFrame` runs long open/save tasks through a `SwingWorker` plus reusable `ProgressGlassPane`; existing-open tabs are selected immediately.
 - `FileTreePanel.refresh()` rebuilds from disk while restoring expanded folder paths and still-existing selections.
 - Annotated-image exporter API lives in `exporters.api`; shared exporter helpers live in `exporters.common`; each concrete exporter keeps its implementation classes in its own `exporters.<name>` subpackage.
-- YOLO dataset exporters skip plain/unannotated images, write Ultralytics layout `images/train`, `images/val`, `labels/train`, `labels/val`, export base images as JPEG quality 95, write `data.yaml`, and use `YoloDatasetSplitter` for similarity-aware iterative stratification over class×size bins (80/20).
+- YOLO dataset exporters skip plain/unannotated images, write Ultralytics layout `images/train`, `images/val`, `labels/train`, `labels/val`, export base images as JPEG quality 95, write `data.yaml`, and use `YoloDatasetSplitter` for similarity-aware iterative stratification over class×variant crop hashes (80/20).
 - YOLO bounding export writes boxes for visible rectangles, polygons, OBBs, and pose boxes; OBB export writes visible OBB corners; segmentation export writes visible rectangles, polygons, and OBBs as polygon coordinate rows and maps pose boxes to four-corner polygons (not keypoints).
-- YOLO validation is capped at ~20% of images; near-duplicate clusters stay together; rare/singleton class×size strata prefer train; val top-up only moves clusters whose strata remain represented in train.
+- YOLO validation is capped at ~20% of images; whole-image near-duplicates and near-exact class-crop duplicates stay together; rare/singleton class×variant strata prefer train; val top-up only moves clusters whose strata remain represented in train.
+- Object crop pHashes are computed via `ImagePerceptualHash.hashCrop` from each label bbox during sample build; variant grouping uses similarity ≥ 0.86, while crop-based image leakage lock uses ≥ 0.95.
 - YOLO class IDs are built from normalized export class names; source annotation labels are not rewritten.
 - `AnnotationEntry.id()` is the exported class label and is not unique; use `AnnotationEntry.key()` for selection, mutation, layer ordering, locking, visibility, and UI hit-test identity.
 - Editor view toggles use `ImageViewToggle`; canvas-only display state such as grid and class labels lives on `ImageCanvas`.
@@ -71,6 +74,7 @@
 - `AnnotatedPng.readDocument(...)` reads only the annotation JSON chunk and avoids base/display image decode for metadata-only scans.
 - JSON export writes one file per selected annotated image; all YOLO/JSON exporters include open unsaved editor sessions and skip images with no relevant annotations instead of writing empty files.
 - MainFrame tree selection scans prefer open editor session annotations before reading saved PNG metadata, so unsaved changes participate in selection/export-style operations.
+- Edit > Search all classes reuses `selectedExportableImages()` / `canExportAs()` selection rules and `readAnnotationDocument(...)` for open-session-aware class discovery.
 
 ## 3. Technical Debt & Refactoring
 - Some Swing UI methods return `null` internally for optional UI state; consider tightening to `Optional` where it improves call-site clarity.
@@ -79,7 +83,7 @@
 - None.
 
 ## 5. Known Issues & Limitations
-- YOLO export may leave validation empty when every image is a distinct singleton class×size stratum (singletons stay in train by design).
+- YOLO export may leave validation empty when every image is a distinct singleton class×variant stratum (singletons stay in train by design).
 - No changelog file is present in the project root.
 
 ## 6. Open Questions & Pending Decisions

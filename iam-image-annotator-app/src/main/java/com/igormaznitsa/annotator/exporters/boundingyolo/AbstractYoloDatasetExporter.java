@@ -120,7 +120,7 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
     }
 
     final List<YoloImageSample> samples = rawSamples.stream()
-        .map(sample -> sample.toYoloSample(classIds))
+        .map(sample -> sample.toYoloSample(classIds, this.perceptualHash))
         .toList();
     this.report(progressConsumer, "Splitting train and validation sets", SPLIT_PERCENT);
     this.exportDataset(this.splitter.split(samples), classIds, destinationFolder, progressConsumer);

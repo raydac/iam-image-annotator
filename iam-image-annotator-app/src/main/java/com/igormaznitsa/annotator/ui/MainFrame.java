@@ -60,6 +60,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
@@ -131,6 +133,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   private final JMenuItem redoItem = new JMenuItem("Redo");
   private final JMenuItem selectNonAnnotatedItem = new JMenuItem("Select all non annotated");
   private final JMenuItem selectByClassItem = new JMenuItem("Select images by class...");
+  private final JMenuItem searchAllClassesItem = new JMenuItem("Search all classes");
   private final JMenuItem showJsonItem = new JMenuItem("Show JSON");
 
   public MainFrame() {
@@ -266,6 +269,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.redoItem.addActionListener(event -> this.redoActive());
     this.selectNonAnnotatedItem.addActionListener(event -> this.selectNonAnnotatedImages());
     this.selectByClassItem.addActionListener(event -> this.selectImagesByClass());
+    this.searchAllClassesItem.addActionListener(event -> this.searchAllClasses());
     final JMenuItem settings = new JMenuItem("Settings");
     settings.addActionListener(event -> SettingsDialog.show(this));
     this.showJsonItem.addActionListener(event -> this.showActiveJson());
@@ -274,6 +278,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     edit.addSeparator();
     edit.add(this.selectNonAnnotatedItem);
     edit.add(this.selectByClassItem);
+    edit.add(this.searchAllClassesItem);
     edit.addSeparator();
     edit.add(this.showJsonItem);
     edit.add(settings);
@@ -1100,6 +1105,49 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.showInfo(message);
   }
 
+  private void searchAllClasses() {
+    final List<Path> imagePaths = this.selectedExportableImages();
+    if (imagePaths.isEmpty()) {
+      this.statusLabel.setText("No images selected");
+      this.showInfo("Select one or more images or folders to search.");
+      return;
+    }
+    this.runWithProgress(
+        "Searching classes...",
+        () -> this.findAllClasses(imagePaths),
+        classes -> this.showFoundClasses(classes, imagePaths.size()),
+        exception -> this.showError("Class search failed: " + exception.getMessage()));
+  }
+
+  private List<String> findAllClasses(final List<Path> imagePaths) throws IOException {
+    final SortedSet<String> classes = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    for (final Path path : imagePaths) {
+      this.readAnnotationDocument(path).ifPresent(document ->
+          document.entries().forEach(entry -> classes.add(entry.id())));
+    }
+    return List.copyOf(classes);
+  }
+
+  private void showFoundClasses(final List<String> classes, final int scannedCount) {
+    if (classes.isEmpty()) {
+      this.statusLabel.setText("No classes found");
+      this.showInfo(String.format(
+          Locale.ROOT,
+          "No classes found in %d scanned image(s).",
+          scannedCount));
+      return;
+    }
+    final JTextArea area = new JTextArea(String.join("\n", classes), 12, 36);
+    area.setEditable(false);
+    area.setCaretPosition(0);
+    this.statusLabel.setText("Found " + classes.size() + " class(es)");
+    JOptionPane.showMessageDialog(
+        this,
+        new JScrollPane(area),
+        String.format(Locale.ROOT, "Found classes (%d)", classes.size()),
+        JOptionPane.INFORMATION_MESSAGE);
+  }
+
   private void showActiveJson() {
     final ImageCanvas canvas = this.editorTabs.activeCanvas();
     if (canvas == null) {
@@ -1122,6 +1170,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.redoItem.setEnabled(hasActiveEditor && canvas.session().canRedo());
     this.selectNonAnnotatedItem.setEnabled(this.fileTree.hasOpenFolder());
     this.selectByClassItem.setEnabled(this.fileTree.hasOpenFolder());
+    this.searchAllClassesItem.setEnabled(this.canExportAs());
     this.showJsonItem.setEnabled(hasActiveEditor);
   }
 

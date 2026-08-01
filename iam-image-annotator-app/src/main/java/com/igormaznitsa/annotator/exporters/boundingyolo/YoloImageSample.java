@@ -15,6 +15,10 @@ record YoloImageSample(Path imagePath, BufferedImage baseImage, long pHash,
     labels = List.copyOf(labels);
   }
 
+  YoloImageSample withLabels(final List<YoloObjectLabel> labels) {
+    return new YoloImageSample(this.imagePath, this.baseImage, this.pHash, labels);
+  }
+
   int objectCount() {
     return this.labels.size();
   }
@@ -28,9 +32,9 @@ record YoloImageSample(Path imagePath, BufferedImage baseImage, long pHash,
         .collect(Collectors.toMap(YoloObjectLabel::classId, ignored -> 1, Integer::sum));
   }
 
-  Map<ClassSizeKey, Integer> classSizeCounts() {
+  Map<ClassVariantKey, Integer> classVariantCounts() {
     return this.labels.stream()
-        .collect(Collectors.toMap(ClassSizeKey::of, ignored -> 1, Integer::sum));
+        .collect(Collectors.toMap(ClassVariantKey::of, ignored -> 1, Integer::sum));
   }
 
   Map<ImageZone, Integer> zoneDistribution() {

@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +19,11 @@ class YoloDatasetSplitterTest {
   @Test
   void keepsValidationSetAtTwentyPercentWhenClustersFit() {
     final List<YoloImageSample> samples = IntStream.range(0, 10)
-        .mapToObj(i -> this.sample("image-" + i + ".png", this.distinctHash(i), i % 2))
+        .mapToObj(i -> this.sample(
+            "image-" + i + ".png",
+            this.distinctHash(i),
+            i % 2,
+            this.relatedHash(i % 2 == 0 ? 0x1111_1111_1111_1111L : 0x2222_2222_2222_2222L, i)))
         .toList();
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
@@ -32,7 +35,11 @@ class YoloDatasetSplitterTest {
   @Test
   void keepsAllSingletonClassImagesInTrainRatherThanStealingForValidation() {
     final List<YoloImageSample> samples = IntStream.range(0, 10)
-        .mapToObj(i -> this.sample("unique-" + i + ".png", this.distinctHash(i), i))
+        .mapToObj(i -> this.sample(
+            "unique-" + i + ".png",
+            this.distinctHash(i),
+            i,
+            this.distinctHash(2000 + i)))
         .toList();
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
@@ -43,13 +50,21 @@ class YoloDatasetSplitterTest {
 
   @Test
   void keepsVisuallySimilarSamplesInSameSplit() {
-    final YoloImageSample nearDuplicateA = this.sample("near-a.png", 0x00AA_AAAA_AAAA_AAAAL, 0);
-    final YoloImageSample nearDuplicateB = this.sample("near-b.png", 0x00AA_AAAA_AAAA_AAAAL, 0);
+    final YoloImageSample nearDuplicateA = this.sample(
+        "near-a.png",
+        0x00AA_AAAA_AAAA_AAAAL,
+        0,
+        this.distinctHash(10));
+    final YoloImageSample nearDuplicateB = this.sample(
+        "near-b.png",
+        0x00AA_AAAA_AAAA_AAAAL,
+        0,
+        this.distinctHash(11));
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(List.of(
         nearDuplicateA,
         nearDuplicateB,
-        this.sample("other-a.png", 0x0055_5555_5555_5555L, 1),
-        this.sample("other-b.png", 0x0000_0000_0000_0000L, 1)));
+        this.sample("other-a.png", 0x0055_5555_5555_5555L, 1, this.distinctHash(12)),
+        this.sample("other-b.png", 0x0000_0000_0000_0000L, 1, this.distinctHash(13))));
 
     assertEquals(
         this.splitName(split, nearDuplicateA),
@@ -57,12 +72,49 @@ class YoloDatasetSplitterTest {
   }
 
   @Test
+  void keepsImagesWithNearExactClassCropsInSameSplitEvenWhenWholeImagesDiffer() {
+    final long sharedCrop = 0x0123_4567_89AB_CDEFL;
+    final YoloImageSample left = this.sample(
+        "crop-a.png",
+        this.distinctHash(1),
+        0,
+        sharedCrop);
+    final YoloImageSample right = this.sample(
+        "crop-b.png",
+        this.distinctHash(99),
+        0,
+        sharedCrop);
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(List.of(
+        left,
+        right,
+        this.sample("other-1.png", this.distinctHash(2), 1, this.distinctHash(20)),
+        this.sample("other-2.png", this.distinctHash(3), 1, this.distinctHash(21)),
+        this.sample("other-3.png", this.distinctHash(4), 1, this.distinctHash(22)),
+        this.sample("other-4.png", this.distinctHash(5), 1, this.distinctHash(23)),
+        this.sample("other-5.png", this.distinctHash(6), 1, this.distinctHash(24)),
+        this.sample("other-6.png", this.distinctHash(7), 1, this.distinctHash(25)),
+        this.sample("other-7.png", this.distinctHash(8), 1, this.distinctHash(26)),
+        this.sample("other-8.png", this.distinctHash(9), 1, this.distinctHash(27))));
+
+    assertEquals(this.splitName(split, left), this.splitName(split, right));
+  }
+
+  @Test
   void keepsSingletonRareClassInTrain() {
     final List<YoloImageSample> samples = new ArrayList<>();
     for (int i = 0; i < 9; i++) {
-      samples.add(this.sample("common-" + i + ".png", this.distinctHash(i), 0));
+      samples.add(this.sample(
+          "common-" + i + ".png",
+          this.distinctHash(i),
+          0,
+          this.relatedHash(0x5555_5555_5555_5555L, i)));
     }
-    final YoloImageSample rare = this.sample("rare.png", this.distinctHash(100), 99);
+    final YoloImageSample rare = this.sample(
+        "rare.png",
+        this.distinctHash(100),
+        99,
+        this.distinctHash(400));
     samples.add(rare);
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
@@ -76,10 +128,18 @@ class YoloDatasetSplitterTest {
   void doesNotDumpMajorityOfRareClassIntoValidation() {
     final List<YoloImageSample> samples = new ArrayList<>();
     for (int i = 0; i < 7; i++) {
-      samples.add(this.sample("common-" + i + ".png", this.distinctHash(i), 0));
+      samples.add(this.sample(
+          "common-" + i + ".png",
+          this.distinctHash(i),
+          0,
+          this.relatedHash(0x6666_6666_6666_6666L, i)));
     }
     for (int i = 0; i < 3; i++) {
-      samples.add(this.sample("rare-" + i + ".png", this.distinctHash(50 + i), 99));
+      samples.add(this.sample(
+          "rare-" + i + ".png",
+          this.distinctHash(50 + i),
+          99,
+          this.relatedHash(0x7777_7777_7777_7777L, i)));
     }
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
@@ -94,7 +154,11 @@ class YoloDatasetSplitterTest {
   @Test
   void balancesFrequentClassAcrossSplitsNearTargetRatio() {
     final List<YoloImageSample> samples = IntStream.range(0, 20)
-        .mapToObj(i -> this.sample("img-" + i + ".png", this.distinctHash(i), i % 2))
+        .mapToObj(i -> this.sample(
+            "img-" + i + ".png",
+            this.distinctHash(i),
+            i % 2,
+            this.relatedHash(i % 2 == 0 ? 0x1111_1111_1111_1111L : 0x2222_2222_2222_2222L, i)))
         .toList();
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
@@ -113,9 +177,17 @@ class YoloDatasetSplitterTest {
   void neverLeavesAClassOnlyInValidationWhenTrainCanHoldIt() {
     final List<YoloImageSample> samples = new ArrayList<>();
     for (int i = 0; i < 8; i++) {
-      samples.add(this.sample("common-" + i + ".png", this.distinctHash(i), 0));
+      samples.add(this.sample(
+          "common-" + i + ".png",
+          this.distinctHash(i),
+          0,
+          this.relatedHash(0x8888_8888_8888_8888L, i)));
     }
-    samples.add(this.sample("only-rare.png", this.distinctHash(200), 77));
+    samples.add(this.sample(
+        "only-rare.png",
+        this.distinctHash(200),
+        77,
+        this.distinctHash(900)));
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
     final Set<Integer> trainClasses = split.train().stream()
@@ -126,60 +198,65 @@ class YoloDatasetSplitterTest {
   }
 
   @Test
-  void balancesSmallAndLargeObjectsOfSameClassAcrossSplits() {
+  void balancesDistinctClassVariantsAcrossSplitsNearTargetRatio() {
     final List<YoloImageSample> samples = new ArrayList<>();
     for (int i = 0; i < 10; i++) {
       samples.add(this.sample(
-          "small-" + i + ".png",
+          "variant-a-" + i + ".png",
           this.distinctHash(i),
           0,
-          this.smallBounds()));
+          this.relatedHash(0x1111_1111_1111_1111L, i)));
     }
     for (int i = 0; i < 10; i++) {
       samples.add(this.sample(
-          "large-" + i + ".png",
+          "variant-b-" + i + ".png",
           this.distinctHash(100 + i),
           0,
-          this.largeBounds()));
+          this.relatedHash(0x2222_2222_2222_2222L, i)));
     }
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
-    final Map<BoundingBoxSize, Long> trainSizes = this.sizeHistogram(split.train(), 0);
-    final Map<BoundingBoxSize, Long> validationSizes = this.sizeHistogram(split.validation(), 0);
+    final long variantATrain = this.variantFamilyOccurrences(split.train(), 0x1111_1111_1111_1111L);
+    final long variantBTrain = this.variantFamilyOccurrences(split.train(), 0x2222_2222_2222_2222L);
+    final long variantAVal =
+        this.variantFamilyOccurrences(split.validation(), 0x1111_1111_1111_1111L);
+    final long variantBVal =
+        this.variantFamilyOccurrences(split.validation(), 0x2222_2222_2222_2222L);
 
     assertEquals(16, split.train().size());
     assertEquals(4, split.validation().size());
-    assertEquals(8L, trainSizes.get(BoundingBoxSize.SMALL));
-    assertEquals(8L, trainSizes.get(BoundingBoxSize.LARGE));
-    assertEquals(2L, validationSizes.get(BoundingBoxSize.SMALL));
-    assertEquals(2L, validationSizes.get(BoundingBoxSize.LARGE));
+    assertEquals(8L, variantATrain);
+    assertEquals(8L, variantBTrain);
+    assertEquals(2L, variantAVal);
+    assertEquals(2L, variantBVal);
   }
 
   @Test
-  void doesNotPutAllLargeObjectsInValidationWhenTrainHasOnlySmall() {
+  void doesNotPutUniqueClassVariantOnlyInValidation() {
     final List<YoloImageSample> samples = new ArrayList<>();
     for (int i = 0; i < 8; i++) {
       samples.add(this.sample(
-          "small-" + i + ".png",
+          "common-" + i + ".png",
           this.distinctHash(i),
           0,
-          this.smallBounds()));
+          this.relatedHash(0x3333_3333_3333_3333L, i)));
     }
-    for (int i = 0; i < 2; i++) {
-      samples.add(this.sample(
-          "large-" + i + ".png",
-          this.distinctHash(50 + i),
-          0,
-          this.largeBounds()));
-    }
+    final YoloImageSample uniqueVariant = this.sample(
+        "unique-variant.png",
+        this.distinctHash(50),
+        0,
+        this.relatedHash(0x4444_4444_4444_4444L, 0));
+    samples.add(uniqueVariant);
+    samples.add(this.sample(
+        "unique-variant-peer.png",
+        this.distinctHash(51),
+        0,
+        this.relatedHash(0x4444_4444_4444_4444L, 1)));
 
     final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
-    final Map<BoundingBoxSize, Long> trainSizes = this.sizeHistogram(split.train(), 0);
-    final Map<BoundingBoxSize, Long> validationSizes = this.sizeHistogram(split.validation(), 0);
 
-    assertTrue(trainSizes.getOrDefault(BoundingBoxSize.LARGE, 0L) >= 1L);
-    assertTrue(validationSizes.getOrDefault(BoundingBoxSize.LARGE, 0L) <= 1L);
-    assertTrue(trainSizes.getOrDefault(BoundingBoxSize.SMALL, 0L) >= 1L);
+    assertEquals("train", this.splitName(split, uniqueVariant));
+    assertTrue(this.variantFamilyOccurrences(split.train(), 0x4444_4444_4444_4444L) >= 1L);
   }
 
   private long classOccurrences(final List<YoloImageSample> samples, final int classId) {
@@ -196,15 +273,11 @@ class YoloDatasetSplitterTest {
     return counts;
   }
 
-  private Map<BoundingBoxSize, Long> sizeHistogram(final List<YoloImageSample> samples,
-                                                   final int classId) {
-    final Map<BoundingBoxSize, Long> counts = new EnumMap<>(BoundingBoxSize.class);
-    for (final YoloImageSample sample : samples) {
-      sample.labels().stream()
-          .filter(label -> label.classId() == classId)
-          .forEach(label -> counts.merge(label.size(), 1L, Long::sum));
-    }
-    return counts;
+  private long variantFamilyOccurrences(final List<YoloImageSample> samples, final long baseCrop) {
+    return samples.stream()
+        .flatMap(sample -> sample.labels().stream())
+        .filter(label -> this.hashSimilarity(label.cropHash(), baseCrop) >= 0.86d)
+        .count();
   }
 
   private String splitName(final YoloDatasetSplit split, final YoloImageSample sample) {
@@ -218,22 +291,27 @@ class YoloDatasetSplitterTest {
     return Long.rotateLeft(0x9E37_79B9_7F4A_7C15L * (seed + 1L), seed % 63);
   }
 
-  private YoloBoundingBox.Bounds smallBounds() {
-    return new YoloBoundingBox.Bounds(0.10d, 0.10d, 0.15d, 0.15d);
+  private long relatedHash(final long base, final int salt) {
+    long hash = base;
+    for (int bit = 0; bit < 5; bit++) {
+      hash ^= 1L << ((salt * 2 + bit) % 40 + 8);
+    }
+    return hash;
+  }
+
+  private double hashSimilarity(final long left, final long right) {
+    return 1.0d - Long.bitCount(left ^ right) / 63.0d;
   }
 
   private YoloBoundingBox.Bounds largeBounds() {
     return new YoloBoundingBox.Bounds(0.20d, 0.20d, 0.60d, 0.60d);
   }
 
-  private YoloImageSample sample(final String fileName, final long pHash, final int classId) {
-    return this.sample(fileName, pHash, classId, this.largeBounds());
-  }
-
-  private YoloImageSample sample(final String fileName,
-                                 final long pHash,
-                                 final int classId,
-                                 final YoloBoundingBox.Bounds bounds) {
+  private YoloImageSample sample(
+      final String fileName,
+      final long pHash,
+      final int classId,
+      final long cropHash) {
     return new YoloImageSample(
         Path.of(fileName),
         new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB),
@@ -242,6 +320,7 @@ class YoloDatasetSplitterTest {
             "class-" + classId,
             classId,
             classId + " 0.400000 0.400000 0.400000 0.400000",
-            bounds)));
+            this.largeBounds(),
+            cropHash)));
   }
 }

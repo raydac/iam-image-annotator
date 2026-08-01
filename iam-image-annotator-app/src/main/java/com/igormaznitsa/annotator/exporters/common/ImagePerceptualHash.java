@@ -35,6 +35,30 @@ public final class ImagePerceptualHash {
     return hash;
   }
 
+  public long hashCrop(
+      final BufferedImage image,
+      final double minX,
+      final double minY,
+      final double maxX,
+      final double maxY) {
+    return this.hash(this.crop(image, minX, minY, maxX, maxY));
+  }
+
+  public BufferedImage crop(
+      final BufferedImage image,
+      final double minX,
+      final double minY,
+      final double maxX,
+      final double maxY) {
+    final int width = image.getWidth();
+    final int height = image.getHeight();
+    final int left = Math.clamp((int) Math.floor(minX * width), 0, Math.max(0, width - 1));
+    final int top = Math.clamp((int) Math.floor(minY * height), 0, Math.max(0, height - 1));
+    final int right = Math.clamp((int) Math.ceil(maxX * width), left + 1, width);
+    final int bottom = Math.clamp((int) Math.ceil(maxY * height), top + 1, height);
+    return image.getSubimage(left, top, right - left, bottom - top);
+  }
+
   private double[][] toGrayscaleSamples(final BufferedImage image) {
     final BufferedImage scaled =
         new BufferedImage(SAMPLE_SIZE, SAMPLE_SIZE, BufferedImage.TYPE_BYTE_GRAY);
