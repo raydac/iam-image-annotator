@@ -130,7 +130,9 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
   protected abstract List<YoloRawLabel> rawLabelsOf(AnnotationDocument document);
 
   protected final Optional<YoloBoundingBox.Bounds> pointBounds(final List<NormPoint> points) {
-    if (points == null || points.isEmpty()) {
+    if (points == null || points.isEmpty()
+        || points.stream().anyMatch(
+        point -> point == null || !Double.isFinite(point.x()) || !Double.isFinite(point.y()))) {
       return Optional.empty();
     }
     return this.createBounds(
@@ -149,6 +151,7 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
         .filter(Objects::nonNull)
         .filter(Files::isRegularFile)
         .filter(AllowedImageFiles::isAllowed)
+        .distinct()
         .sorted(Comparator.comparing(Path::toString))
         .toList();
   }
@@ -189,7 +192,7 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
       return openSession.map(
           session -> new AnnotatedSource(session.baseImage(), session.document()));
     }
-    if (!AnnotatedPng.hasAnnotationChunks(imageFile)) {
+    if (!AllowedImageFiles.isPng(imageFile) || !AnnotatedPng.hasAnnotationChunks(imageFile)) {
       return Optional.empty();
     }
     try (InputStream input = Files.newInputStream(imageFile)) {

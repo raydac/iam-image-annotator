@@ -62,6 +62,10 @@ public final class EditorSession {
     this.history.recordCheckpoint(this.document.snapshotEntries());
   }
 
+  public void recordUndoCheckpoint(final List<AnnotationEntry> snapshot) {
+    this.history.recordCheckpoint(snapshot);
+  }
+
   public boolean canUndo() {
     return this.history.canUndo();
   }

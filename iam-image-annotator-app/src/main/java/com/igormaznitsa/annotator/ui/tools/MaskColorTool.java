@@ -2,14 +2,15 @@ package com.igormaznitsa.annotator.ui.tools;
 
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
 import com.igormaznitsa.annotator.api.model.ClassNames;
+import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.ui.api.EditorPanelContext;
 import com.igormaznitsa.annotator.ui.dialog.ColorChooserDialog;
 import com.igormaznitsa.annotator.ui.editor.AnnotationSelectionEditor;
-import com.igormaznitsa.annotator.ui.editor.Geometry;
+import com.igormaznitsa.annotator.ui.editor.ImageCanvas;
 import com.igormaznitsa.annotator.ui.editor.MouseToolAdapter;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Point;
+import java.awt.Cursor;
 import java.awt.event.MouseEvent;
 import java.util.Optional;
 
@@ -40,7 +41,7 @@ public final class MaskColorTool extends AbstractMouseEditTool {
     return new MouseToolAdapter() {
       @Override
       public void mouseClicked(final EditorPanelContext context, final MouseEvent event) {
-        if (event.getButton() != MouseEvent.BUTTON1 || event.getClickCount() < 2) {
+        if (event.getButton() != MouseEvent.BUTTON1 || event.getClickCount() != 2) {
           return;
         }
         MaskColorTool.this.findMaskAt(context, event)
@@ -48,22 +49,31 @@ public final class MaskColorTool extends AbstractMouseEditTool {
                 entry -> MaskColorTool.this.chooseMaskColor(context, entry),
                 () -> MaskColorTool.this.clearMissingSelection(context));
       }
+
+      @Override
+      public void mouseMoved(final EditorPanelContext context, final MouseEvent event) {
+        if (!(context instanceof ImageCanvas canvas)) {
+          return;
+        }
+        final boolean hoverUnlocked = MaskColorTool.this.findMaskAt(context, event)
+            .filter(entry -> !entry.locked())
+            .isPresent();
+        canvas.setTransientCursor(hoverUnlocked
+            ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            : Cursor.getDefaultCursor());
+      }
     };
   }
 
   private Optional<AnnotationEntry> findMaskAt(
       final EditorPanelContext context,
       final MouseEvent event) {
-    final Point imagePoint = context.imagePointFromScreen(event.getPoint());
-    final int imageWidth = context.image().getWidth();
-    final int imageHeight = context.image().getHeight();
-    final double normX = Geometry.clamp01((double) imagePoint.x / imageWidth);
-    final double normY = Geometry.clamp01((double) imagePoint.y / imageHeight);
+    final NormPoint norm = context.unclampedNormPointFromScreen(event.getPoint());
     return AnnotationSelectionEditor.hitAnnotation(
             context.session().document().entries(),
-            normX,
-            normY)
-        .flatMap(key -> context.session().document().findByKey(key));
+            norm.x(),
+            norm.y())
+        .flatMap(context.session().document()::findByKey);
   }
 
   private void chooseMaskColor(final EditorPanelContext context, final AnnotationEntry entry) {

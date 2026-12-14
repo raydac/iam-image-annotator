@@ -45,9 +45,13 @@ public final class EditorTabbedPane extends JTabbedPane {
     this.addChangeListener(event -> {
       final ImageToolBar toolBar = this.activeToolBar();
       if (toolBar != null) {
-        toolBar.reactivateSelectedTool();
         toolBar.refreshToolbarState();
       }
+      final ImageCanvas canvas = this.activeCanvas();
+      if (canvas != null) {
+        canvas.requestFocusInWindow();
+      }
+      this.stateChangeListener.run();
     });
   }
 
@@ -94,6 +98,7 @@ public final class EditorTabbedPane extends JTabbedPane {
     this.setTabComponentAt(index, this.createTabComponent(session, title));
     this.setSelectedComponent(editorPanel);
     this.notifyStateChanged();
+    canvas.requestFocusInWindow();
   }
 
   public ImageToolBar activeToolBar() {

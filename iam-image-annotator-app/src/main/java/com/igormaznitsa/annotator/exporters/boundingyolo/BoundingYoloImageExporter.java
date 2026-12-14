@@ -67,7 +67,10 @@ public final class BoundingYoloImageExporter extends AbstractYoloDatasetExporter
 
   private Optional<YoloBoundingBox.Bounds> rectangleBounds(final AnnotationCoords coords) {
     if (coords.x() == null || coords.y() == null || coords.width() == null
-        || coords.height() == null || coords.width() <= 0.0d || coords.height() <= 0.0d) {
+        || coords.height() == null
+        || !Double.isFinite(coords.x()) || !Double.isFinite(coords.y())
+        || !Double.isFinite(coords.width()) || !Double.isFinite(coords.height())
+        || coords.width() <= 0.0d || coords.height() <= 0.0d) {
       return Optional.empty();
     }
     return this.createBounds(

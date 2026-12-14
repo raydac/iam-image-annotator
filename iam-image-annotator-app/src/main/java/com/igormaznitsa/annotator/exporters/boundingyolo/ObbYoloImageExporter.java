@@ -3,6 +3,7 @@ package com.igormaznitsa.annotator.exporters.boundingyolo;
 import com.igormaznitsa.annotator.api.model.AnnotationDocument;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
 import com.igormaznitsa.annotator.api.model.AnnotationType;
+import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.api.model.ObbCorners;
 import com.igormaznitsa.annotator.api.service.EditorSession;
 import java.nio.file.Path;
@@ -44,10 +45,16 @@ public final class ObbYoloImageExporter extends AbstractYoloDatasetExporter {
   }
 
   private Optional<YoloRawLabel> toRawLabel(final AnnotationEntry entry) {
-    return this.pointBounds(entry.coords().corners())
+    final List<NormPoint> normalized;
+    try {
+      normalized = ObbCorners.normalizeForYolo(entry.coords().corners());
+    } catch (final IllegalArgumentException ignored) {
+      return Optional.empty();
+    }
+    return this.pointBounds(normalized)
         .map(bounds -> new YoloRawLabel(
             this.normalizedClassName(entry),
-            classId -> ObbCorners.toYoloLine(classId, entry.coords().corners()),
+            classId -> ObbCorners.toYoloLine(classId, normalized),
             bounds));
   }
 }

@@ -9,6 +9,8 @@ import com.igormaznitsa.annotator.api.model.AnnotationDocument;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
 import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.api.png.AnnotatedPng;
+import com.igormaznitsa.annotator.exporters.common.ExporterFileNames;
+import com.igormaznitsa.annotator.exporters.common.ImagePerceptualHash;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -16,6 +18,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
@@ -87,6 +90,59 @@ class BoundingYoloImageExporterTest {
     assertFalse(Files.exists(dataset.resolve("data.yaml")));
     assertFalse(Files.exists(dataset.resolve("images")));
     assertFalse(Files.exists(dataset.resolve("labels")));
+  }
+
+  @Test
+  void uniqueFileNamePreventsOverwriteWhenSuffixedOrDifferentCaseNamesCollide() {
+    final Map<String, Integer> used = new HashMap<>();
+    final String first = ExporterFileNames.uniqueFileName("img.jpg", used);
+    final String second = ExporterFileNames.uniqueFileName("img.jpg", used);
+    final String third = ExporterFileNames.uniqueFileName("img_2.jpg", used);
+    final String fourth = ExporterFileNames.uniqueFileName("IMG.jpg", used);
+
+    assertEquals("img.jpg", first);
+    assertEquals("img_2.jpg", second);
+    assertEquals("img_2_2.jpg", third);
+    assertEquals("IMG_3.jpg", fourth);
+  }
+
+  @Test
+  void perceptualHashProducesDistinctStableHashesForDifferentPatterns() {
+    final BufferedImage horizontal = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+    final BufferedImage vertical = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+    final Graphics2D gh = horizontal.createGraphics();
+    gh.setColor(Color.WHITE);
+    gh.fillRect(0, 0, 64, 32);
+    gh.setColor(Color.BLACK);
+    gh.fillRect(0, 32, 64, 32);
+    gh.dispose();
+    final Graphics2D gv = vertical.createGraphics();
+    gv.setColor(Color.WHITE);
+    gv.fillRect(0, 0, 32, 64);
+    gv.setColor(Color.BLACK);
+    gv.fillRect(32, 0, 32, 64);
+    gv.dispose();
+
+    final ImagePerceptualHash hasher = new ImagePerceptualHash();
+    final long hashH = hasher.hash(horizontal);
+    final long hashV = hasher.hash(vertical);
+
+    assertEquals(hashH, hasher.hash(horizontal));
+    assertTrue(Long.bitCount(hashH ^ hashV) > 10);
+  }
+
+  @Test
+  void rejectsNaNSubPrecisionAndNegativeZeroInBoundingBoxExport() {
+    org.junit.jupiter.api.Assertions.assertThrows(
+        IllegalArgumentException.class,
+        () -> new YoloBoundingBox.Bounds(Double.NaN, 0.1, 0.5, 0.5));
+    org.junit.jupiter.api.Assertions.assertThrows(
+        IllegalArgumentException.class,
+        () -> new YoloBoundingBox.Bounds(0.1, 0.1, 0.1 + 1e-8, 0.5));
+
+    final YoloBoundingBox box = YoloBoundingBox.of(
+        "car", 0, new YoloBoundingBox.Bounds(-0.0d, -0.2d, 0.5d, 1.4d));
+    assertEquals("0 0.250000 0.500000 0.500000 1.000000", box.toLabelLine());
   }
 
   private void writeAnnotatedImage(final Path path) throws IOException {

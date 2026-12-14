@@ -89,6 +89,7 @@ public final class AnnotationJsonImageExporter implements AnnotatedImagesExporte
         .filter(Objects::nonNull)
         .filter(Files::isRegularFile)
         .filter(AllowedImageFiles::isAllowed)
+        .distinct()
         .sorted(Comparator.comparing(Path::toString))
         .toList();
   }
@@ -98,7 +99,7 @@ public final class AnnotationJsonImageExporter implements AnnotatedImagesExporte
     if (openSession.isPresent()) {
       return openSession;
     }
-    return AnnotatedPng.hasAnnotationChunks(imageFile)
+    return AllowedImageFiles.isPng(imageFile) && AnnotatedPng.hasAnnotationChunks(imageFile)
         ? Optional.of(EditorSession.open(imageFile))
         : Optional.empty();
   }

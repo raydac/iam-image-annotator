@@ -212,15 +212,4 @@ public final class ImageToolBar extends JPanel {
       return;
     }
   }
-
-  public void reactivateSelectedTool() {
-    for (final EditImageTool tool : this.tools) {
-      final JToggleButton button = this.toolButtons.get(tool);
-      if (button != null && button.isSelected()) {
-        this.activateExclusive(tool);
-        return;
-      }
-    }
-    this.selectDefaultTool();
-  }
 }

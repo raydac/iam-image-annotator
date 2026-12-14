@@ -1,6 +1,5 @@
 package com.igormaznitsa.annotator.ui.selection;
 
-import java.util.ArrayDeque;
 import java.util.BitSet;
 
 /**
@@ -26,43 +25,48 @@ public final class MagicWandMask {
       final int height,
       final int seedX,
       final int seedY) {
-    final BitSet component = new BitSet(width * height);
+    final int totalPixels = width * height;
+    final BitSet component = new BitSet(totalPixels);
     if (!isInside(width, height, seedX, seedY) || !mask.get(index(width, seedX, seedY))) {
       return component;
     }
-    final ArrayDeque<Integer> queue = new ArrayDeque<>();
+    final int[] queue = new int[totalPixels];
+    int head = 0;
+    int tail = 0;
     final int seedIndex = index(width, seedX, seedY);
-    queue.add(seedIndex);
+    queue[tail++] = seedIndex;
     component.set(seedIndex);
-    while (!queue.isEmpty()) {
-      final int current = queue.poll();
+    while (head < tail) {
+      final int current = queue[head++];
       final int x = current % width;
       final int y = current / width;
-      visitMaskPixel(mask, width, height, component, queue, x + 1, y);
-      visitMaskPixel(mask, width, height, component, queue, x - 1, y);
-      visitMaskPixel(mask, width, height, component, queue, x, y + 1);
-      visitMaskPixel(mask, width, height, component, queue, x, y - 1);
+      tail = visitMaskPixel(mask, width, height, component, queue, tail, x + 1, y);
+      tail = visitMaskPixel(mask, width, height, component, queue, tail, x - 1, y);
+      tail = visitMaskPixel(mask, width, height, component, queue, tail, x, y + 1);
+      tail = visitMaskPixel(mask, width, height, component, queue, tail, x, y - 1);
     }
     return component;
   }
 
-  private static void visitMaskPixel(
+  private static int visitMaskPixel(
       final BitSet mask,
       final int width,
       final int height,
       final BitSet component,
-      final ArrayDeque<Integer> queue,
+      final int[] queue,
+      final int tail,
       final int x,
       final int y) {
     if (!isInside(width, height, x, y)) {
-      return;
+      return tail;
     }
     final int neighbor = index(width, x, y);
     if (!mask.get(neighbor) || component.get(neighbor)) {
-      return;
+      return tail;
     }
     component.set(neighbor);
-    queue.add(neighbor);
+    queue[tail] = neighbor;
+    return tail + 1;
   }
 
   private static BitSet erodeCardinal(final BitSet region, final int width, final int height) {

@@ -1,5 +1,7 @@
 package com.igormaznitsa.annotator.ui.tools;
 
+import static java.lang.Math.clamp;
+
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
 import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.api.model.NormPoint;
@@ -12,11 +14,12 @@ import com.igormaznitsa.annotator.ui.editor.MouseToolAdapter;
 import com.igormaznitsa.annotator.ui.selection.MagicWandSampleGrid;
 import com.igormaznitsa.annotator.ui.selection.MagicWandSelector;
 import com.igormaznitsa.annotator.ui.selection.MagicWandSettings;
-
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Point;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
+import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -28,6 +31,7 @@ public final class MagicWandTool extends AbstractMouseEditTool {
   private static MagicWandSettings lastSettings = MagicWandSettings.defaults();
 
   private MagicWandSettings settings = lastSettings;
+  private BufferedImage sampleGridImage;
   private MagicWandSampleGrid sampleGrid;
   private boolean armed;
   private Point lastPreviewPoint;
@@ -45,6 +49,11 @@ public final class MagicWandTool extends AbstractMouseEditTool {
   @Override
   public String iconFileName() {
     return "wand.png";
+  }
+
+  @Override
+  protected Cursor defaultCursor() {
+    return Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR);
   }
 
   @Override
@@ -67,6 +76,7 @@ public final class MagicWandTool extends AbstractMouseEditTool {
   public void deactivate(final EditorPanelContext context) {
     this.armed = false;
     this.sampleGrid = null;
+    this.sampleGridImage = null;
     this.lastPreviewPoint = null;
     super.deactivate(context);
   }
@@ -78,6 +88,7 @@ public final class MagicWandTool extends AbstractMouseEditTool {
     }
     this.armed = false;
     this.sampleGrid = null;
+    this.sampleGridImage = null;
     this.clearDrawingState(context);
     canvas.activateSelectTool();
     context.updateStatus("Magic wand cancelled");
@@ -118,7 +129,7 @@ public final class MagicWandTool extends AbstractMouseEditTool {
 
       @Override
       public void mouseWheelMoved(final EditorPanelContext context, final MouseWheelEvent event) {
-        if (!MagicWandTool.this.armed) {
+        if (!MagicWandTool.this.armed || event.isControlDown()) {
           return;
         }
         final int rotation = event.getWheelRotation();
@@ -126,8 +137,7 @@ public final class MagicWandTool extends AbstractMouseEditTool {
           return;
         }
         final double delta = -rotation * TOLERANCE_WHEEL_STEP;
-        final double tolerance =
-            Math.max(0.0, Math.min(1.0, MagicWandTool.this.settings.tolerance() + delta));
+        final double tolerance = clamp(MagicWandTool.this.settings.tolerance() + delta, 0.0, 1.0);
         event.consume();
         MagicWandTool.this.applySettings(context, new MagicWandSettings(
             tolerance,
@@ -151,7 +161,7 @@ public final class MagicWandTool extends AbstractMouseEditTool {
                              final MagicWandSettings newSettings) {
     this.settings = newSettings;
     lastSettings = newSettings;
-    this.sampleGrid = MagicWandSampleGrid.from(context.image());
+    this.ensureSampleGrid(context.image());
     this.armed = true;
     this.lastPreviewPoint = null;
     if (!newSettings.livePreview() && context instanceof ImageCanvas canvas) {
@@ -167,46 +177,56 @@ public final class MagicWandTool extends AbstractMouseEditTool {
     this.requestCanvasFocus(context);
   }
 
+  private void ensureSampleGrid(final BufferedImage image) {
+    if (this.sampleGrid != null && this.sampleGridImage == image) {
+      return;
+    }
+    this.sampleGrid = MagicWandSampleGrid.from(image);
+    this.sampleGridImage = image;
+  }
+
   private void previewAt(final EditorPanelContext context, final Point imagePoint) {
-    if (!this.settings.livePreview() || !(context instanceof ImageCanvas canvas) ||
-        this.sampleGrid == null) {
+    if (!this.settings.livePreview() || !(context instanceof ImageCanvas canvas)) {
       return;
     }
-    final Point clamped = this.clampToImage(context, imagePoint);
-    if (Objects.equals(this.lastPreviewPoint, clamped)) {
+    this.ensureSampleGrid(context.image());
+    if (!this.isInsideImage(context, imagePoint)) {
+      this.lastPreviewPoint = null;
+      canvas.clearDraft();
       return;
     }
-    this.lastPreviewPoint = clamped;
+    if (Objects.equals(this.lastPreviewPoint, imagePoint)) {
+      return;
+    }
+    this.lastPreviewPoint = imagePoint;
     final Optional<List<NormPoint>> polygon = MagicWandSelector.selectPolygon(
         this.sampleGrid,
-        clamped.x,
-        clamped.y,
+        imagePoint.x,
+        imagePoint.y,
         this.settings);
     if (polygon.isPresent()) {
       canvas.setDraft(new EditorDraft.Polyline(polygon.get(), true));
     } else {
       canvas.clearDraft();
     }
-    context.repaintCanvas();
   }
 
   private void selectAt(final EditorPanelContext context, final Point imagePoint) {
-    if (this.sampleGrid == null) {
-      this.sampleGrid = MagicWandSampleGrid.from(context.image());
+    if (!this.isInsideImage(context, imagePoint)) {
+      return;
     }
-    final Point clamped = this.clampToImage(context, imagePoint);
+    this.ensureSampleGrid(context.image());
     context.updateStatus("Magic wand: selecting region…");
     final Optional<List<NormPoint>> polygon = MagicWandSelector.selectPolygon(
         this.sampleGrid,
-        clamped.x,
-        clamped.y,
+        imagePoint.x,
+        imagePoint.y,
         this.settings);
     if (polygon.isEmpty()) {
       context.updateStatus("No region found — increase tolerance or try another point");
       if (context instanceof ImageCanvas canvas) {
         canvas.clearDraft();
       }
-      context.repaintCanvas();
       return;
     }
     this.lastPreviewPoint = null;
@@ -218,12 +238,11 @@ public final class MagicWandTool extends AbstractMouseEditTool {
         AnnotationCoords.polygon(points));
   }
 
-  private Point clampToImage(final EditorPanelContext context, final Point imagePoint) {
-    final int width = context.image().getWidth();
-    final int height = context.image().getHeight();
-    return new Point(
-        Math.max(0, Math.min(width - 1, imagePoint.x)),
-        Math.max(0, Math.min(height - 1, imagePoint.y)));
+  private boolean isInsideImage(final EditorPanelContext context, final Point imagePoint) {
+    return imagePoint.x >= 0
+        && imagePoint.y >= 0
+        && imagePoint.x < context.image().getWidth()
+        && imagePoint.y < context.image().getHeight();
   }
 
   private void requestCanvasFocus(final EditorPanelContext context) {

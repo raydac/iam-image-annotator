@@ -21,13 +21,12 @@ public final class ObbCorners {
   }
 
   public static List<NormPoint> normalize(final List<NormPoint> corners) {
-    requireValid(corners);
-    return orderClockwise(List.copyOf(corners));
+    requireCornerCount(corners);
+    final List<NormPoint> ordered = orderClockwise(List.copyOf(corners));
+    requireValidArea(ordered);
+    return ordered;
   }
 
-  /**
-   * Builds a parallelogram (rotated rectangle) from three corners: p1—p2 is one edge, p3 defines width.
-   */
   public static List<NormPoint> fromThreePoints(final NormPoint p1, final NormPoint p2,
                                                 final NormPoint p3) {
     final double p4x = p1.x() + (p3.x() - p2.x());
@@ -36,28 +35,77 @@ public final class ObbCorners {
   }
 
   public static void requireValid(final List<NormPoint> corners) {
+    requireCornerCount(corners);
+    requireValidArea(corners);
+  }
+
+  public static boolean isConvexNonDegenerate(final List<NormPoint> corners) {
+    if (corners == null || corners.size() != CORNER_COUNT) {
+      return false;
+    }
+    if (signedArea(corners) < MIN_AREA) {
+      return false;
+    }
+    int expectedSign = 0;
+    for (int i = 0; i < CORNER_COUNT; i++) {
+      final NormPoint a = corners.get(i);
+      final NormPoint b = corners.get((i + 1) % CORNER_COUNT);
+      final NormPoint c = corners.get((i + 2) % CORNER_COUNT);
+      final double cross = (b.x() - a.x()) * (c.y() - b.y()) - (b.y() - a.y()) * (c.x() - b.x());
+      if (Math.abs(cross) < 1e-9) {
+        return false;
+      }
+      final int sign = cross > 0.0 ? 1 : -1;
+      if (expectedSign == 0) {
+        expectedSign = sign;
+      } else if (sign != expectedSign) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static void requireCornerCount(final List<NormPoint> corners) {
     if (corners == null || corners.size() != CORNER_COUNT) {
       throw new IllegalArgumentException("OBB requires exactly 4 corners (x1 y1 … x4 y4)");
     }
+  }
+
+  private static void requireValidArea(final List<NormPoint> corners) {
     if (signedArea(corners) < MIN_AREA) {
       throw new IllegalArgumentException("OBB corners are degenerate");
     }
   }
 
   public static String toYoloLine(final int classIndex, final List<NormPoint> corners) {
-    final List<NormPoint> ordered = normalize(corners);
+    final List<NormPoint> ordered = normalizeForYolo(corners);
     return String.format(
         Locale.US,
         "%d %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f",
         classIndex,
-        ordered.get(0).x(),
-        ordered.get(0).y(),
-        ordered.get(1).x(),
-        ordered.get(1).y(),
-        ordered.get(2).x(),
-        ordered.get(2).y(),
-        ordered.get(3).x(),
-        ordered.get(3).y());
+        ordered.get(0).x() + 0.0d,
+        ordered.get(0).y() + 0.0d,
+        ordered.get(1).x() + 0.0d,
+        ordered.get(1).y() + 0.0d,
+        ordered.get(2).x() + 0.0d,
+        ordered.get(2).y() + 0.0d,
+        ordered.get(3).x() + 0.0d,
+        ordered.get(3).y() + 0.0d);
+  }
+
+  public static List<NormPoint> normalizeForYolo(final List<NormPoint> corners) {
+    requireCornerCount(corners);
+    final List<NormPoint> clamped = new ArrayList<>(CORNER_COUNT);
+    for (final NormPoint corner : corners) {
+      if (corner == null || !Double.isFinite(corner.x()) || !Double.isFinite(corner.y())) {
+        throw new IllegalArgumentException("OBB corner coordinates must be finite");
+      }
+      clamped.add(new NormPoint(
+          Math.clamp(corner.x(), 0.0d, 1.0d) + 0.0d,
+          Math.clamp(corner.y(), 0.0d, 1.0d) + 0.0d,
+          corner.visibility()));
+    }
+    return normalize(clamped);
   }
 
   public static Map<String, Integer> classIndexMap(final List<AnnotationEntry> entries) {

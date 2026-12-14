@@ -22,6 +22,10 @@ public final class AnnotationColors {
     return Color.decode(contrastStrokeForFill(fillColorHex));
   }
 
+  public static Color contrastHaloColor(final String fillColorHex) {
+    return relativeLuminance(fillColorHex) > LUMINANCE_THRESHOLD ? Color.WHITE : Color.BLACK;
+  }
+
   public static double relativeLuminance(final String colorHex) {
     final Color color = Color.decode(ClassNames.normalizeColor(colorHex));
     return relativeLuminance(color.getRed(), color.getGreen(), color.getBlue());

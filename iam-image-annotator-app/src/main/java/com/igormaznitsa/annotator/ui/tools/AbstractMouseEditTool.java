@@ -4,6 +4,7 @@ import com.igormaznitsa.annotator.ui.api.EditImageTool;
 import com.igormaznitsa.annotator.ui.api.EditorPanelContext;
 import com.igormaznitsa.annotator.ui.editor.ImageCanvas;
 import com.igormaznitsa.annotator.ui.editor.MouseToolAdapter;
+import java.awt.Cursor;
 
 public abstract class AbstractMouseEditTool implements EditImageTool {
 
@@ -26,6 +27,8 @@ public abstract class AbstractMouseEditTool implements EditImageTool {
     if (context instanceof ImageCanvas canvas) {
       canvas.setActiveMouseTool(this.mouseAdapter);
       canvas.setActiveEditTool(this);
+      canvas.clearHoveredHandle();
+      canvas.setToolCursor(this.defaultCursor());
     }
   }
 
@@ -33,6 +36,9 @@ public abstract class AbstractMouseEditTool implements EditImageTool {
   public void deactivate(final EditorPanelContext context) {
     this.mouseAdapter.deactivate(context);
     if (context instanceof ImageCanvas canvas) {
+      canvas.clearDraft();
+      canvas.clearHoveredHandle();
+      canvas.setToolCursor(Cursor.getDefaultCursor());
       canvas.setActiveMouseTool(null);
       canvas.setActiveEditTool(null);
     }
@@ -50,6 +56,10 @@ public abstract class AbstractMouseEditTool implements EditImageTool {
     context.repaintCanvas();
     context.updateStatus("Drawing cancelled");
     return true;
+  }
+
+  protected Cursor defaultCursor() {
+    return Cursor.getDefaultCursor();
   }
 
   protected boolean hasDrawingInProgress(final EditorPanelContext context) {

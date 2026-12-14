@@ -1,6 +1,7 @@
 package com.igormaznitsa.annotator.api.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,43 @@ class ObbCornersTest {
         .anyMatch(point -> Math.abs(point.x() - 0.1) < 1e-6 && Math.abs(point.y() - 0.1) < 1e-6));
     assertTrue(corners.stream()
         .anyMatch(point -> Math.abs(point.x() - 0.1) < 1e-6 && Math.abs(point.y() - 0.4) < 1e-6));
+  }
+
+  @Test
+  void normalizesCrossedOrderCornersWithoutThrowing() {
+    final List<NormPoint> bowtieOrder = List.of(
+        NormPoint.of(0.2, 0.2),
+        NormPoint.of(0.8, 0.8),
+        NormPoint.of(0.8, 0.2),
+        NormPoint.of(0.2, 0.8));
+
+    final List<NormPoint> normalized = ObbCorners.normalize(bowtieOrder);
+
+    assertEquals(4, normalized.size());
+    assertTrue(ObbCorners.isConvexNonDegenerate(normalized));
+  }
+
+  @Test
+  void isConvexNonDegenerateDistinguishesConvexFromConcaveAndBowtie() {
+    final List<NormPoint> convex = List.of(
+        NormPoint.of(0.2, 0.2),
+        NormPoint.of(0.8, 0.2),
+        NormPoint.of(0.8, 0.8),
+        NormPoint.of(0.2, 0.8));
+    final List<NormPoint> concaveDart = List.of(
+        NormPoint.of(0.6, 0.6),
+        NormPoint.of(0.8, 0.2),
+        NormPoint.of(0.8, 0.8),
+        NormPoint.of(0.2, 0.8));
+    final List<NormPoint> bowtie = List.of(
+        NormPoint.of(0.2, 0.2),
+        NormPoint.of(0.8, 0.8),
+        NormPoint.of(0.8, 0.2),
+        NormPoint.of(0.2, 0.8));
+
+    assertTrue(ObbCorners.isConvexNonDegenerate(convex));
+    assertFalse(ObbCorners.isConvexNonDegenerate(concaveDart));
+    assertFalse(ObbCorners.isConvexNonDegenerate(bowtie));
   }
 
   @Test

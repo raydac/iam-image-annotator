@@ -1,25 +1,29 @@
 package com.igormaznitsa.annotator.ui.editor;
 
+import static java.lang.Math.clamp;
+import static java.lang.Math.hypot;
+import static java.lang.Math.max;
+import static java.lang.Math.min;
+
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
 import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.api.model.ObbCorners;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 public final class AnnotationSelectionEditor {
 
-  private static final double HANDLE_RADIUS_NORM = 0.012;
-  private static final double ROTATION_HANDLE_RADIUS_PX = 10.0;
-  private static final double ROTATION_ARM_RADIUS_PX = 56.0;
-  /**
-   * Upward arm in image pixel space (y grows downward).
-   */
+  public static final double VERTEX_HIT_RADIUS_SCREEN_PX = 9.0;
+  public static final double ROTATION_HANDLE_HIT_RADIUS_SCREEN_PX = 11.0;
+  public static final double ROTATION_ARM_SCREEN_PX = 48.0;
+  public static final double EDGE_HIT_TOLERANCE_SCREEN_PX = 10.0;
+
   private static final double ROTATION_ARM_ANGLE_RAD = -Math.PI / 2.0;
-  private static final double EDGE_HIT_TOLERANCE_PX = 10.0;
+  private static final double MIN_ZOOM = 0.05;
+  private static final double MIN_RECT_SPAN = 1e-6;
   private static final int POLYGON_MIN_VERTICES = 3;
 
   private AnnotationSelectionEditor() {
@@ -44,11 +48,22 @@ public final class AnnotationSelectionEditor {
       final double normY,
       final int imageWidth,
       final int imageHeight) {
+    return findVertexInsertion(entry, normX, normY, imageWidth, imageHeight, 1.0);
+  }
+
+  public static Optional<VertexInsertion> findVertexInsertion(
+      final AnnotationEntry entry,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    final double toleranceImagePx = EDGE_HIT_TOLERANCE_SCREEN_PX / safeZoom(zoom);
     return switch (entry.type()) {
-      case POLYGON ->
-          findPolygonEdgeInsertion(entry.coords().points(), normX, normY, imageWidth, imageHeight);
-      case OBB ->
-          findPolygonEdgeInsertion(entry.coords().corners(), normX, normY, imageWidth, imageHeight);
+      case POLYGON -> findPolygonEdgeInsertion(
+          entry.coords().points(), normX, normY, imageWidth, imageHeight, toleranceImagePx);
+      case OBB -> findPolygonEdgeInsertion(
+          entry.coords().corners(), normX, normY, imageWidth, imageHeight, toleranceImagePx);
       case POSE2D -> findPoseKeypointInsertion(entry, normX, normY);
       case RECTANGLE -> Optional.empty();
     };
@@ -80,9 +95,13 @@ public final class AnnotationSelectionEditor {
 
   public static boolean canRemoveVertex(final AnnotationEntry entry, final int vertexIndex) {
     return switch (entry.type()) {
-      case POLYGON -> entry.coords().points().size() > POLYGON_MIN_VERTICES;
-      case OBB -> entry.coords().corners().size() > POLYGON_MIN_VERTICES;
-      case POSE2D -> vertexIndex >= 4;
+      case POLYGON -> vertexIndex >= 0
+          && vertexIndex < entry.coords().points().size()
+          && entry.coords().points().size() > POLYGON_MIN_VERTICES;
+      case OBB -> vertexIndex >= 0
+          && vertexIndex < entry.coords().corners().size()
+          && entry.coords().corners().size() > POLYGON_MIN_VERTICES;
+      case POSE2D -> vertexIndex >= 4 && vertexIndex - 4 < entry.coords().points().size();
       case RECTANGLE -> false;
     };
   }
@@ -115,7 +134,7 @@ public final class AnnotationSelectionEditor {
       final AnnotationEntry entry,
       final int imageWidth,
       final int imageHeight) {
-    return rotationHandlePosition(entry, imageWidth, imageHeight, Optional.empty());
+    return rotationHandlePosition(entry, imageWidth, imageHeight, Optional.empty(), 1.0);
   }
 
   public static Optional<NormPoint> rotationHandlePosition(
@@ -123,18 +142,40 @@ public final class AnnotationSelectionEditor {
       final int imageWidth,
       final int imageHeight,
       final Optional<Double> armAngleRad) {
+    return rotationHandlePosition(entry, imageWidth, imageHeight, armAngleRad, 1.0);
+  }
+
+  public static Optional<NormPoint> rotationHandlePosition(
+      final AnnotationEntry entry,
+      final int imageWidth,
+      final int imageHeight,
+      final Optional<Double> armAngleRad,
+      final double zoom) {
     if (!supportsRotation(entry.type())) {
       return Optional.empty();
     }
-    final NormPoint center = centroid(entry);
-    final double angle = armAngleRad.orElse(ROTATION_ARM_ANGLE_RAD);
+    final NormPoint center = Geometry.clampNormPoint(centroid(entry));
+    final double armRadiusImagePx = ROTATION_ARM_SCREEN_PX / safeZoom(zoom);
+    final double angle = armAngleRad.orElseGet(
+        () -> defaultRotationArmAngle(center, armRadiusImagePx, imageHeight));
     return Optional.of(Geometry.pointOnCircleInImageBounded(
         center.x(),
         center.y(),
         angle,
-        ROTATION_ARM_RADIUS_PX,
+        armRadiusImagePx,
         imageWidth,
         imageHeight));
+  }
+
+  private static double defaultRotationArmAngle(
+      final NormPoint center,
+      final double armRadiusImagePx,
+      final int imageHeight) {
+    final double spaceAbovePx = center.y() * imageHeight;
+    final double spaceBelowPx = (1.0 - center.y()) * imageHeight;
+    return spaceAbovePx < armRadiusImagePx * 0.6 && spaceBelowPx > spaceAbovePx
+        ? Math.PI / 2.0
+        : ROTATION_ARM_ANGLE_RAD;
   }
 
   public static Optional<AnnotationHandle> hitHandle(
@@ -143,25 +184,50 @@ public final class AnnotationSelectionEditor {
       final double normY,
       final int imageWidth,
       final int imageHeight) {
+    return hitHandle(entry, normX, normY, imageWidth, imageHeight, 1.0);
+  }
+
+  public static Optional<AnnotationHandle> hitHandle(
+      final AnnotationEntry entry,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
     if (!entry.visible()) {
       return Optional.empty();
     }
-    final Optional<NormPoint> rotation = rotationHandlePosition(entry, imageWidth, imageHeight);
-    if (rotation.isPresent()
-        && isNearInImage(rotation.get(), normX, normY, ROTATION_HANDLE_RADIUS_PX, imageWidth,
-        imageHeight)) {
-      return Optional.of(new AnnotationHandle.Rotate(entry.key()));
-    }
-    final List<NormPoint> handles = handlePositions(entry);
-    for (int i = 0; i < handles.size(); i++) {
-      if (isNear(handles.get(i), normX, normY, HANDLE_RADIUS_NORM)) {
-        return Optional.of(new AnnotationHandle.Vertex(entry.key(), i));
+    final double effectiveZoom = safeZoom(zoom);
+    if (!entry.locked()) {
+      final Optional<NormPoint> rotation =
+          rotationHandlePosition(entry, imageWidth, imageHeight, Optional.empty(), effectiveZoom);
+      if (rotation.isPresent()
+          &&
+          distanceInScreenPx(rotation.get(), normX, normY, imageWidth, imageHeight, effectiveZoom)
+              <= ROTATION_HANDLE_HIT_RADIUS_SCREEN_PX) {
+        return Optional.of(new AnnotationHandle.Rotate(entry.key()));
       }
     }
-    if (contains(entry, normX, normY)) {
+    final Optional<Integer> nearestVertex = findNearestVertexIndex(
+        handlePositions(entry),
+        normX,
+        normY,
+        imageWidth,
+        imageHeight,
+        effectiveZoom,
+        VERTEX_HIT_RADIUS_SCREEN_PX);
+    if (nearestVertex.isPresent()) {
+      return Optional.of(new AnnotationHandle.Vertex(entry.key(), nearestVertex.get()));
+    }
+    if (containsPoint(entry, normX, normY)) {
       return Optional.of(new AnnotationHandle.Body(entry.key()));
     }
     return Optional.empty();
+  }
+
+  public static boolean containsPoint(final AnnotationEntry entry, final double nx,
+                                      final double ny) {
+    return entry.visible() && contains(entry, nx, ny);
   }
 
   public static Optional<String> hitAnnotation(
@@ -187,43 +253,62 @@ public final class AnnotationSelectionEditor {
       final double angleRad,
       final int imageWidth,
       final int imageHeight) {
+    return tryRotate(type, coords, angleRad, imageWidth, imageHeight)
+        .orElseThrow(() -> new IllegalArgumentException("Rotated shape is degenerate"));
+  }
+
+  public static Optional<ShapeTransformResult> tryRotate(
+      final AnnotationType type,
+      final AnnotationCoords coords,
+      final double angleRad,
+      final int imageWidth,
+      final int imageHeight) {
     final NormPoint center = centroid(type, coords);
-    final ShapeTransformResult result = switch (type) {
-      case RECTANGLE -> {
-        final List<NormPoint> corners = Geometry.rotatePointsInImage(
-            rectangleCorners(coords),
-            center.x(),
-            center.y(),
-            angleRad,
-            imageWidth,
-            imageHeight);
-        yield new ShapeTransformResult(
-            AnnotationCoords.obb(ObbCorners.normalize(corners)),
-            AnnotationType.OBB);
-      }
-      case OBB -> new ShapeTransformResult(
-          AnnotationCoords.obb(ObbCorners.normalize(Geometry.rotatePointsInImage(
+    try {
+      final ShapeTransformResult result = switch (type) {
+        case RECTANGLE -> {
+          final List<NormPoint> corners = Geometry.clampNormPoints(Geometry.rotatePointsInImage(
+              rectangleCorners(coords),
+              center.x(),
+              center.y(),
+              angleRad,
+              imageWidth,
+              imageHeight));
+          yield new ShapeTransformResult(
+              AnnotationCoords.obb(ObbCorners.normalize(corners)),
+              AnnotationType.OBB);
+        }
+        case OBB -> {
+          final List<NormPoint> corners = Geometry.clampNormPoints(Geometry.rotatePointsInImage(
               coords.corners(),
               center.x(),
               center.y(),
               angleRad,
               imageWidth,
-              imageHeight))),
-          AnnotationType.OBB);
-      case POLYGON -> new ShapeTransformResult(
-          AnnotationCoords.polygon(Geometry.rotatePointsInImage(
-              coords.points(),
-              center.x(),
-              center.y(),
-              angleRad,
-              imageWidth,
-              imageHeight)),
-          AnnotationType.POLYGON);
-      case POSE2D -> new ShapeTransformResult(
-          rotatePose(coords, center, angleRad, imageWidth, imageHeight),
-          AnnotationType.POSE2D);
-    };
-    return new ShapeTransformResult(clampCoords(result.coords(), result.type()), result.type());
+              imageHeight));
+          yield new ShapeTransformResult(
+              AnnotationCoords.obb(ObbCorners.normalize(corners)),
+              AnnotationType.OBB);
+        }
+        case POLYGON -> new ShapeTransformResult(
+            AnnotationCoords.polygon(Geometry.clampNormPoints(Geometry.rotatePointsInImage(
+                coords.points(),
+                center.x(),
+                center.y(),
+                angleRad,
+                imageWidth,
+                imageHeight))),
+            AnnotationType.POLYGON);
+        case POSE2D -> new ShapeTransformResult(
+            rotatePose(coords, center, angleRad, imageWidth, imageHeight),
+            AnnotationType.POSE2D);
+      };
+      return Optional.of(new ShapeTransformResult(
+          clampCoords(result.coords(), result.type()),
+          result.type()));
+    } catch (final IllegalArgumentException ignored) {
+      return Optional.empty();
+    }
   }
 
   public static AnnotationCoords translate(final AnnotationCoords coords, final AnnotationType type,
@@ -265,14 +350,109 @@ public final class AnnotationSelectionEditor {
       final int vertexIndex,
       final double normX,
       final double normY) {
+    return tryMoveVertex(entry.type(), entry.coords(), vertexIndex, normX, normY)
+        .orElseThrow(() -> new IllegalArgumentException("Invalid vertex position"));
+  }
+
+  public static Optional<AnnotationCoords> tryMoveVertex(
+      final AnnotationType type,
+      final AnnotationCoords startCoords,
+      final int vertexIndex,
+      final double normX,
+      final double normY) {
     final double x = Geometry.clamp01(normX);
     final double y = Geometry.clamp01(normY);
-    return clampCoords(switch (entry.type()) {
-      case RECTANGLE -> resizeRectangle(entry.coords(), vertexIndex, x, y);
-      case POLYGON -> movePolygonVertex(entry.coords(), vertexIndex, x, y);
-      case OBB -> moveObbCorner(entry.coords(), vertexIndex, x, y);
-      case POSE2D -> movePoseVertex(entry.coords(), vertexIndex, x, y);
-    }, entry.type());
+    return switch (type) {
+      case RECTANGLE -> resizeRectangle(startCoords, vertexIndex, x, y);
+      case POLYGON -> movePolygonVertex(startCoords, vertexIndex, x, y);
+      case OBB -> moveObbCorner(startCoords, vertexIndex, x, y);
+      case POSE2D -> movePoseVertex(startCoords, vertexIndex, x, y);
+    };
+  }
+
+  public static Optional<NormalizedObb> normalizeObbPreservingVertexIndex(
+      final AnnotationCoords obbCoords,
+      final int trackedVertexIndex) {
+    final List<NormPoint> rawCorners = obbCoords.corners();
+    if (rawCorners.size() != 4) {
+      return Optional.empty();
+    }
+    final NormPoint tracked = trackedVertexIndex >= 0 && trackedVertexIndex < rawCorners.size()
+        ? rawCorners.get(trackedVertexIndex)
+        : null;
+    try {
+      final List<NormPoint> normalized = ObbCorners.normalize(Geometry.clampNormPoints(rawCorners));
+      int mappedIndex = trackedVertexIndex;
+      if (tracked != null) {
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < normalized.size(); i++) {
+          final NormPoint candidate = normalized.get(i);
+          final double dist = hypot(candidate.x() - tracked.x(), candidate.y() - tracked.y());
+          if (dist < bestDistance) {
+            bestDistance = dist;
+            mappedIndex = i;
+          }
+        }
+      }
+      return Optional.of(new NormalizedObb(AnnotationCoords.obb(normalized), mappedIndex));
+    } catch (final IllegalArgumentException ignored) {
+      return Optional.empty();
+    }
+  }
+
+  public static int findClosestRectangleCornerIndex(
+      final AnnotationCoords rectCoords,
+      final double normX,
+      final double normY) {
+    final List<NormPoint> corners = rectangleCorners(rectCoords);
+    int bestIndex = 0;
+    double bestDistance = Double.POSITIVE_INFINITY;
+    for (int i = 0; i < corners.size(); i++) {
+      final NormPoint corner = corners.get(i);
+      final double dist = hypot(corner.x() - normX, corner.y() - normY);
+      if (dist < bestDistance) {
+        bestDistance = dist;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
+  }
+
+  private static double safeZoom(final double zoom) {
+    return max(MIN_ZOOM, zoom);
+  }
+
+  private static Optional<Integer> findNearestVertexIndex(
+      final List<NormPoint> handles,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom,
+      final double maxScreenDistancePx) {
+    int bestIndex = -1;
+    double bestDistance = maxScreenDistancePx;
+    for (int i = 0; i < handles.size(); i++) {
+      final double dist =
+          distanceInScreenPx(handles.get(i), normX, normY, imageWidth, imageHeight, zoom);
+      if (dist <= bestDistance) {
+        bestDistance = dist;
+        bestIndex = i;
+      }
+    }
+    return bestIndex < 0 ? Optional.empty() : Optional.of(bestIndex);
+  }
+
+  private static double distanceInScreenPx(
+      final NormPoint point,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    final double dx = (point.x() - normX) * imageWidth * zoom;
+    final double dy = (point.y() - normY) * imageHeight * zoom;
+    return hypot(dx, dy);
   }
 
   private static NormPoint centroid(final AnnotationType type, final AnnotationCoords coords) {
@@ -305,18 +485,27 @@ public final class AnnotationSelectionEditor {
         angleRad,
         imageWidth,
         imageHeight);
-    double minX = Double.MAX_VALUE;
-    double minY = Double.MAX_VALUE;
-    double maxX = Double.MIN_VALUE;
-    double maxY = Double.MIN_VALUE;
+    double minX = Double.POSITIVE_INFINITY;
+    double minY = Double.POSITIVE_INFINITY;
+    double maxX = Double.NEGATIVE_INFINITY;
+    double maxY = Double.NEGATIVE_INFINITY;
     for (final NormPoint corner : rotatedBox) {
-      minX = Math.min(minX, corner.x());
-      minY = Math.min(minY, corner.y());
-      maxX = Math.max(maxX, corner.x());
-      maxY = Math.max(maxY, corner.y());
+      minX = min(minX, corner.x());
+      minY = min(minY, corner.y());
+      maxX = max(maxX, corner.x());
+      maxY = max(maxY, corner.y());
     }
+    final double clampedMinX = Geometry.clamp01(minX);
+    final double clampedMinY = Geometry.clamp01(minY);
+    final double clampedMaxX = Geometry.clamp01(maxX);
+    final double clampedMaxY = Geometry.clamp01(maxY);
     return clampCoords(
-        AnnotationCoords.pose(minX, minY, maxX - minX, maxY - minY, rotatedKeypoints),
+        AnnotationCoords.pose(
+            clampedMinX,
+            clampedMinY,
+            max(0.0, clampedMaxX - clampedMinX),
+            max(0.0, clampedMaxY - clampedMinY),
+            rotatedKeypoints),
         AnnotationType.POSE2D);
   }
 
@@ -326,8 +515,8 @@ public final class AnnotationSelectionEditor {
       case RECTANGLE, POSE2D -> {
         final double x = Geometry.clamp01(coords.x());
         final double y = Geometry.clamp01(coords.y());
-        final double width = Math.max(0.0, Math.min(coords.width(), 1.0 - x));
-        final double height = Math.max(0.0, Math.min(coords.height(), 1.0 - y));
+        final double width = max(0.0, min(coords.width(), 1.0 - x));
+        final double height = max(0.0, min(coords.height(), 1.0 - y));
         if (type == AnnotationType.RECTANGLE) {
           yield AnnotationCoords.rectangle(x, y, width, height);
         }
@@ -368,7 +557,7 @@ public final class AnnotationSelectionEditor {
         .toList();
   }
 
-  private static AnnotationCoords resizeRectangle(
+  private static Optional<AnnotationCoords> resizeRectangle(
       final AnnotationCoords coords,
       final int cornerIndex,
       final double x,
@@ -395,13 +584,19 @@ public final class AnnotationSelectionEditor {
         bottom = y;
       }
       default -> {
+        return Optional.empty();
       }
     }
-    final double minX = Geometry.clamp01(Math.min(left, right));
-    final double minY = Geometry.clamp01(Math.min(top, bottom));
-    final double width = Math.max(0.0, Math.min(Math.abs(right - left), 1.0 - minX));
-    final double height = Math.max(0.0, Math.min(Math.abs(bottom - top), 1.0 - minY));
-    return AnnotationCoords.rectangle(minX, minY, width, height);
+    final double minX = Geometry.clamp01(min(left, right));
+    final double minY = Geometry.clamp01(min(top, bottom));
+    final double maxX = Geometry.clamp01(max(left, right));
+    final double maxY = Geometry.clamp01(max(top, bottom));
+    final double width = maxX - minX;
+    final double height = maxY - minY;
+    if (width < MIN_RECT_SPAN || height < MIN_RECT_SPAN) {
+      return Optional.empty();
+    }
+    return Optional.of(AnnotationCoords.rectangle(minX, minY, width, height));
   }
 
   private static Optional<VertexInsertion> closedChainInsertionAfter(
@@ -455,11 +650,12 @@ public final class AnnotationSelectionEditor {
       final double normX,
       final double normY,
       final int imageWidth,
-      final int imageHeight) {
+      final int imageHeight,
+      final double toleranceImagePx) {
     if (points.size() < 2) {
       return Optional.empty();
     }
-    double bestDistance = EDGE_HIT_TOLERANCE_PX;
+    double bestDistance = toleranceImagePx;
     VertexInsertion best = null;
     for (int i = 0; i < points.size(); i++) {
       final NormPoint start = points.get(i);
@@ -475,7 +671,7 @@ public final class AnnotationSelectionEditor {
         continue;
       }
       bestDistance = projection.distancePixels();
-      best = new VertexInsertion(i + 1, projection.point());
+      best = new VertexInsertion(i + 1, Geometry.clampNormPoint(projection.point()));
     }
     return Optional.ofNullable(best);
   }
@@ -497,8 +693,8 @@ public final class AnnotationSelectionEditor {
       final AnnotationCoords coords,
       final VertexInsertion insertion) {
     final List<NormPoint> points = new ArrayList<>(coords.points());
-    final int index = Math.max(0, Math.min(insertion.vertexIndex(), points.size()));
-    points.add(index, insertion.point());
+    final int index = clamp(insertion.vertexIndex(), 0, points.size());
+    points.add(index, Geometry.clampNormPoint(insertion.point()));
     return Optional.of(AnnotationCoords.polygon(points));
   }
 
@@ -509,7 +705,8 @@ public final class AnnotationSelectionEditor {
       return Optional.empty();
     }
     final List<NormPoint> keypoints = new ArrayList<>(coords.points());
-    keypoints.add(insertion.vertexIndex() - 4, insertion.point());
+    final int index = clamp(insertion.vertexIndex() - 4, 0, keypoints.size());
+    keypoints.add(index, Geometry.clampNormPoint(insertion.point()));
     return Optional.of(AnnotationCoords.pose(
         coords.x(),
         coords.y(),
@@ -533,8 +730,8 @@ public final class AnnotationSelectionEditor {
       final AnnotationCoords coords,
       final VertexInsertion insertion) {
     final List<NormPoint> corners = new ArrayList<>(coords.corners());
-    final int index = Math.max(0, Math.min(insertion.vertexIndex(), corners.size()));
-    corners.add(index, insertion.point());
+    final int index = clamp(insertion.vertexIndex(), 0, corners.size());
+    corners.add(index, Geometry.clampNormPoint(insertion.point()));
     if (corners.size() == 4) {
       return Optional.of(new ShapeTransformResult(
           AnnotationCoords.obb(ObbCorners.normalize(corners)),
@@ -584,65 +781,61 @@ public final class AnnotationSelectionEditor {
         keypoints));
   }
 
-  private static AnnotationCoords movePolygonVertex(
+  private static Optional<AnnotationCoords> movePolygonVertex(
       final AnnotationCoords coords,
       final int vertexIndex,
       final double x,
       final double y) {
     final List<NormPoint> points = new ArrayList<>(coords.points());
+    if (vertexIndex < 0 || vertexIndex >= points.size()) {
+      return Optional.empty();
+    }
     final NormPoint current = points.get(vertexIndex);
     points.set(vertexIndex, new NormPoint(x, y, current.visibility()));
-    return AnnotationCoords.polygon(points);
+    return Optional.of(AnnotationCoords.polygon(points));
   }
 
-  private static AnnotationCoords moveObbCorner(
+  private static Optional<AnnotationCoords> moveObbCorner(
       final AnnotationCoords coords,
       final int cornerIndex,
       final double x,
       final double y) {
     final List<NormPoint> corners = new ArrayList<>(coords.corners());
+    if (cornerIndex < 0 || cornerIndex >= corners.size()) {
+      return Optional.empty();
+    }
     final NormPoint current = corners.get(cornerIndex);
     corners.set(cornerIndex, new NormPoint(x, y, current.visibility()));
-    ObbCorners.requireValid(corners);
-    return new AnnotationCoords(null, null, null, null, List.of(), List.copyOf(corners));
+    if (!ObbCorners.isConvexNonDegenerate(corners)) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new AnnotationCoords(null, null, null, null, List.of(), List.copyOf(corners)));
   }
 
-  private static AnnotationCoords movePoseVertex(
+  private static Optional<AnnotationCoords> movePoseVertex(
       final AnnotationCoords coords,
       final int vertexIndex,
       final double x,
       final double y) {
     if (vertexIndex < 4) {
-      return resizeRectangle(coords, vertexIndex, x, y);
+      return resizeRectangle(coords, vertexIndex, x, y)
+          .map(resized -> AnnotationCoords.pose(
+              resized.x(),
+              resized.y(),
+              resized.width(),
+              resized.height(),
+              coords.points()));
     }
     final int keypointIndex = vertexIndex - 4;
     final List<NormPoint> keypoints = new ArrayList<>(coords.points());
+    if (keypointIndex < 0 || keypointIndex >= keypoints.size()) {
+      return Optional.empty();
+    }
     final NormPoint current = keypoints.get(keypointIndex);
     keypoints.set(keypointIndex, new NormPoint(x, y, current.visibility()));
-    return AnnotationCoords.pose(coords.x(), coords.y(), coords.width(), coords.height(),
-        keypoints);
-  }
-
-  private static boolean isNear(
-      final NormPoint point,
-      final double normX,
-      final double normY,
-      final double radius) {
-    final double dx = point.x() - normX;
-    final double dy = point.y() - normY;
-    return Math.hypot(dx, dy) <= radius;
-  }
-
-  private static boolean isNearInImage(
-      final NormPoint point,
-      final double normX,
-      final double normY,
-      final double radiusPixels,
-      final int imageWidth,
-      final int imageHeight) {
-    final double dx = (point.x() - normX) * imageWidth;
-    final double dy = (point.y() - normY) * imageHeight;
-    return Math.hypot(dx, dy) <= radiusPixels;
+    return Optional.of(AnnotationCoords.pose(
+        coords.x(), coords.y(), coords.width(), coords.height(), keypoints));
   }
 
   private static boolean contains(final AnnotationEntry entry, final double nx, final double ny) {
@@ -673,5 +866,8 @@ public final class AnnotationSelectionEditor {
   }
 
   public record VertexInsertion(int vertexIndex, NormPoint point) {
+  }
+
+  public record NormalizedObb(AnnotationCoords coords, int mappedVertexIndex) {
   }
 }

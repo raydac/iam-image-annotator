@@ -80,6 +80,39 @@ class ObbYoloImageExporterTest {
     assertFalse(Files.exists(dataset.resolve("labels").resolve("train").resolve("rectangle.txt")));
   }
 
+  @Test
+  void clampsOutOfRangeObbCornersToUnitRangeAndSkipsDegenerateAfterClamping() throws IOException {
+    final Path image = this.writePlainImage("obb-clamp.png");
+    final Path dataset = this.tempDir.resolve("dataset-clamp");
+    final EditorSession session = EditorSession.fromImage(image, this.solidImage());
+    session.document().add(new AnnotationEntry(
+        "clipped",
+        AnnotationType.OBB,
+        "#00FF00",
+        AnnotationCoords.obb(List.of(
+            NormPoint.of(-0.1, 0.2),
+            NormPoint.of(0.4, 0.2),
+            NormPoint.of(0.4, 1.2),
+            NormPoint.of(-0.1, 1.2)))));
+    session.document().add(new AnnotationEntry(
+        "offscreen",
+        AnnotationType.OBB,
+        "#FF0000",
+        AnnotationCoords.obb(List.of(
+            NormPoint.of(1.1, 0.2),
+            NormPoint.of(1.4, 0.2),
+            NormPoint.of(1.4, 0.5),
+            NormPoint.of(1.1, 0.5)))));
+
+    new ObbYoloImageExporter(0, ignored -> true, path -> Optional.of(session))
+        .exportImages(List.of(image), dataset, ignored -> {
+        });
+
+    assertEquals(
+        List.of("0 0.000000 0.200000 0.400000 0.200000 0.400000 1.000000 0.000000 1.000000"),
+        Files.readAllLines(dataset.resolve("labels").resolve("train").resolve("obb-clamp.txt")));
+  }
+
   private AnnotationEntry obb(final String id, final boolean visible) {
     return new AnnotationEntry(
         id,

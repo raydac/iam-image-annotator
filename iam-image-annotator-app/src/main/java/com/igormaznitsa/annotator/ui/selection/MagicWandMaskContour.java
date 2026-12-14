@@ -1,7 +1,6 @@
 package com.igormaznitsa.annotator.ui.selection;
 
 import com.igormaznitsa.annotator.api.model.NormPoint;
-
 import java.awt.Point;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -37,12 +36,12 @@ final class MagicWandMaskContour {
     if (!region.get(MagicWandMask.index(width, seedX, seedY))) {
       return List.of();
     }
-    final List<Point> contour = selectSeedContour(
+    final List<Point> contour = compressCollinear(selectSeedContour(
         traceBoundaryLoops(region, width, height),
         (seedX + 0.5) / width,
         (seedY + 0.5) / height,
         width,
-        height);
+        height));
     return contour.size() > MAX_CONTOUR_POINTS
         ? subsampleContour(contour, MAX_CONTOUR_POINTS)
         : contour;
@@ -356,23 +355,67 @@ final class MagicWandMaskContour {
     }
   }
 
-  private static int[] diameterEndpoints(final List<NormPoint> points) {
-    int indexA = 0;
-    int indexB = Math.min(1, points.size() - 1);
-    double maxDistance = -1;
-    for (int i = 0; i < points.size(); i++) {
-      for (int j = i + 1; j < points.size(); j++) {
-        final double distance = Math.hypot(
-            points.get(i).x() - points.get(j).x(),
-            points.get(i).y() - points.get(j).y());
-        if (distance > maxDistance) {
-          maxDistance = distance;
-          indexA = i;
-          indexB = j;
-        }
+  private static List<Point> compressCollinear(final List<Point> points) {
+    final int count = points.size();
+    if (count < MIN_POLYGON_VERTICES) {
+      return points;
+    }
+    final List<Point> compressed = new ArrayList<>(count);
+    for (int i = 0; i < count; i++) {
+      final Point prev = points.get((i - 1 + count) % count);
+      final Point curr = points.get(i);
+      final Point next = points.get((i + 1) % count);
+      final long cross = (long) (curr.x - prev.x) * (next.y - curr.y)
+          - (long) (curr.y - prev.y) * (next.x - curr.x);
+      if (cross != 0L) {
+        compressed.add(curr);
       }
     }
+    return compressed.size() >= MIN_POLYGON_VERTICES ? compressed : points;
+  }
+
+  private static int[] diameterEndpoints(final List<NormPoint> points) {
+    final int count = points.size();
+    if (count <= 512) {
+      int indexA = 0;
+      int indexB = Math.min(1, count - 1);
+      double maxDistSq = -1.0;
+      for (int i = 0; i < count; i++) {
+        final NormPoint a = points.get(i);
+        for (int j = i + 1; j < count; j++) {
+          final double distSq = squaredDistance(a, points.get(j));
+          if (distSq > maxDistSq) {
+            maxDistSq = distSq;
+            indexA = i;
+            indexB = j;
+          }
+        }
+      }
+      return new int[] {indexA, indexB};
+    }
+    final int indexA = farthestPointIndex(points, 0);
+    final int indexB = farthestPointIndex(points, indexA);
     return new int[] {indexA, indexB};
+  }
+
+  private static int farthestPointIndex(final List<NormPoint> points, final int originIndex) {
+    final NormPoint origin = points.get(originIndex);
+    int bestIndex = originIndex == 0 ? Math.min(1, points.size() - 1) : 0;
+    double maxDistSq = -1.0;
+    for (int i = 0; i < points.size(); i++) {
+      final double distSq = squaredDistance(origin, points.get(i));
+      if (distSq > maxDistSq) {
+        maxDistSq = distSq;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
+  }
+
+  private static double squaredDistance(final NormPoint a, final NormPoint b) {
+    final double dx = a.x() - b.x();
+    final double dy = a.y() - b.y();
+    return dx * dx + dy * dy;
   }
 
   private static List<NormPoint> douglasPeuckerOpen(final List<NormPoint> points,

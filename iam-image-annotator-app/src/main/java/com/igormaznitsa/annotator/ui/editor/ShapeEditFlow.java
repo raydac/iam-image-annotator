@@ -1,10 +1,8 @@
 package com.igormaznitsa.annotator.ui.editor;
 
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
-import com.igormaznitsa.annotator.api.model.ClassNames;
 import com.igormaznitsa.annotator.ui.api.EditorPanelContext;
 import com.igormaznitsa.annotator.ui.dialog.ShapeEditDialog;
-
 import java.awt.Component;
 
 public final class ShapeEditFlow {
@@ -24,7 +22,7 @@ public final class ShapeEditFlow {
       return;
     }
     final ShapeEditDialog.Result values = edited.get();
-    final boolean idChanged = !ClassNames.matchesIgnoreCase(values.id(), entry.id());
+    final boolean idChanged = !values.id().equals(entry.id());
     final boolean fillChanged = !values.fillColorHex().equalsIgnoreCase(entry.fillColorHex());
     if (!idChanged && !fillChanged) {
       return;

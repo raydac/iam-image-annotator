@@ -1,11 +1,9 @@
 package com.igormaznitsa.annotator.ui.selection;
 
-import java.awt.image.BufferedImage;
-import java.util.Objects;
+import static java.util.Objects.requireNonNull;
 
-/**
- * Per-image luminance and RGB samples built once for fast repeated wand picks / previews.
- */
+import java.awt.image.BufferedImage;
+
 public final class MagicWandSampleGrid {
 
   private final int width;
@@ -25,21 +23,20 @@ public final class MagicWandSampleGrid {
   }
 
   public static MagicWandSampleGrid from(final BufferedImage image) {
-    Objects.requireNonNull(image, "image");
+    requireNonNull(image, "image");
     final int width = image.getWidth();
     final int height = image.getHeight();
-    final float[] luminance = new float[width * height];
-    final int[] rgb = new int[width * height];
-    for (int y = 0; y < height; y++) {
-      for (int x = 0; x < width; x++) {
-        final int pixel = image.getRGB(x, y);
-        final int index = index(width, x, y);
-        rgb[index] = pixel & 0xFFFFFF;
-        final int red = (pixel >> 16) & 0xFF;
-        final int green = (pixel >> 8) & 0xFF;
-        final int blue = pixel & 0xFF;
-        luminance[index] = (0.299f * red + 0.587f * green + 0.114f * blue) / 255f;
-      }
+    final int totalPixels = width * height;
+    final int[] rgb = new int[totalPixels];
+    image.getRGB(0, 0, width, height, rgb, 0, width);
+    final float[] luminance = new float[totalPixels];
+    for (int i = 0; i < totalPixels; i++) {
+      final int pixel = rgb[i] & 0xFFFFFF;
+      rgb[i] = pixel;
+      final int red = (pixel >> 16) & 0xFF;
+      final int green = (pixel >> 8) & 0xFF;
+      final int blue = pixel & 0xFF;
+      luminance[i] = (0.299f * red + 0.587f * green + 0.114f * blue) / 255.0f;
     }
     return new MagicWandSampleGrid(width, height, luminance, rgb);
   }

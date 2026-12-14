@@ -1,7 +1,6 @@
 package com.igormaznitsa.annotator.ui.editor;
 
 import com.igormaznitsa.annotator.api.model.NormPoint;
-
 import java.awt.geom.Point2D;
 import java.util.List;
 import java.util.Optional;
@@ -17,7 +16,7 @@ public final class Geometry {
   }
 
   public static double clamp01(final double value) {
-    return Math.max(0.0, Math.min(1.0, value));
+    return Math.clamp(value, 0.0, 1.0);
   }
 
   public static NormPoint[] rectangleFromDrag(

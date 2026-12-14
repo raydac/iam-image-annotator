@@ -1,6 +1,9 @@
 package com.igormaznitsa.annotator.ui.editor;
 
+import static java.lang.Math.min;
+
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.ui.api.EditorPanelContext;
 import com.igormaznitsa.annotator.ui.dialog.DialogParents;
 import java.awt.Component;
@@ -33,7 +36,10 @@ public final class VertexEditOperations {
   }
 
   public static boolean canRemoveSelectedShape(final EditorPanelContext context) {
-    return selectedEntry(context).isPresent() && !hasSelectedMutableVertex(context);
+    return selectedEntry(context)
+        .filter(entry -> !entry.locked())
+        .isPresent()
+        && !hasSelectedMutableVertex(context);
   }
 
   public static boolean canInsertVertexAfterSelection(final EditorPanelContext context) {
@@ -55,11 +61,11 @@ public final class VertexEditOperations {
       return;
     }
     if (context instanceof ImageCanvas canvas) {
+      canvas.activateSelectTool();
       canvas.setAddVertexPending(true);
       canvas.requestFocusInWindow();
-      canvas.activateSelectTool();
     }
-    context.updateStatus("Click on a shape edge to add a point (Esc to cancel)");
+    context.updateStatus("Click on a shape edge to add a point (Esc or right-click to cancel)");
     context.refreshToolbarState();
   }
 
@@ -84,7 +90,8 @@ public final class VertexEditOperations {
       return false;
     }
     final Optional<AnnotationSelectionEditor.VertexInsertion> insertion =
-        AnnotationSelectionEditor.findVertexInsertion(entry, normX, normY, imageWidth, imageHeight);
+        AnnotationSelectionEditor.findVertexInsertion(
+            entry, normX, normY, imageWidth, imageHeight, context.zoom());
     if (insertion.isEmpty()) {
       context.updateStatus("Click closer to an edge of the selected shape");
       return false;
@@ -156,15 +163,20 @@ public final class VertexEditOperations {
       context.updateStatus("Select a shape first");
       return;
     }
+    final AnnotationEntry entry = selected.get();
+    if (entry.locked()) {
+      context.updateStatus("Annotation is locked: " + entry.id());
+      return;
+    }
     if (hasSelectedMutableVertex(context)) {
       return;
     }
-    if (confirm && !confirmShapeRemove(context, selected.get())) {
+    if (confirm && !confirmShapeRemove(context, entry)) {
       context.updateStatus("Shape removal cancelled");
       return;
     }
-    final String shapeId = selected.get().id();
-    final String shapeKey = selected.get().key();
+    final String shapeId = entry.id();
+    final String shapeKey = entry.key();
     context.session().recordUndoCheckpoint();
     context.session().document().remove(shapeKey);
     context.session().clearSelection();
@@ -184,20 +196,12 @@ public final class VertexEditOperations {
       context.updateStatus("Select a shape first");
       return;
     }
-    if (confirm && !confirmRemove(context, selected.get())) {
-      context.updateStatus("Point removal cancelled");
+    final AnnotationEntry entry = selected.get();
+    if (entry.locked()) {
+      context.updateStatus("Annotation is locked: " + entry.id());
       return;
     }
-    final Optional<AnnotationEntry> entry = selectedEntry(context);
-    if (entry.isEmpty()) {
-      context.updateStatus("Select a shape first");
-      return;
-    }
-    if (entry.get().locked()) {
-      context.updateStatus("Annotation is locked: " + entry.get().id());
-      return;
-    }
-    if (!AnnotationSelectionEditor.supportsMutableVertices(entry.get().type())) {
+    if (!AnnotationSelectionEditor.supportsMutableVertices(entry.type())) {
       context.updateStatus("This shape type does not support point editing");
       return;
     }
@@ -206,29 +210,63 @@ public final class VertexEditOperations {
       context.updateStatus("Select a point handle first, then use Remove point");
       return;
     }
-    if (!AnnotationSelectionEditor.canRemoveVertex(entry.get(), vertexIndex)) {
+    if (!AnnotationSelectionEditor.canRemoveVertex(entry, vertexIndex)) {
       context.updateStatus("Cannot remove this point (minimum vertices required)");
       return;
     }
-    AnnotationSelectionEditor.removeVertex(entry.get(), vertexIndex).ifPresentOrElse(
+    if (confirm && !confirmRemove(context, entry)) {
+      context.updateStatus("Point removal cancelled");
+      return;
+    }
+    AnnotationSelectionEditor.removeVertex(entry, vertexIndex).ifPresentOrElse(
         result -> {
-          if (!applyShapeEdit(context, entry.get(), result)) {
+          if (!applyShapeEdit(context, entry, result)) {
             return;
           }
-          context.session().clearVertexSelection();
-          context.updateStatus("Point removed from " + entry.get().id());
+          selectSurvivingVertex(context, result, vertexIndex);
+          context.updateStatus("Point removed from " + entry.id());
           context.refreshToolbarState();
           context.refreshDisplay();
         },
         () -> context.updateStatus("Cannot remove this point"));
   }
 
+  private static void selectSurvivingVertex(
+      final EditorPanelContext context,
+      final ShapeTransformResult result,
+      final int removedIndex) {
+    if (result.type() == AnnotationType.POLYGON) {
+      final int count = result.coords().points().size();
+      if (count > 0) {
+        context.session().selectVertex(min(removedIndex, count - 1));
+        return;
+      }
+    } else if (result.type() == AnnotationType.OBB) {
+      final int count = result.coords().corners().size();
+      if (count > 0) {
+        context.session().selectVertex(min(removedIndex, count - 1));
+        return;
+      }
+    } else if (result.type() == AnnotationType.POSE2D) {
+      final int keypointCount = result.coords().points().size();
+      if (keypointCount > 0) {
+        context.session().selectVertex(4 + min(removedIndex - 4, keypointCount - 1));
+        return;
+      }
+    }
+    context.session().clearVertexSelection();
+  }
+
   private static boolean applyShapeEdit(
       final EditorPanelContext context,
       final AnnotationEntry entry,
       final ShapeTransformResult result) {
-    context.session().recordUndoCheckpoint();
+    if (entry.locked()) {
+      context.updateStatus("Annotation is locked: " + entry.id());
+      return false;
+    }
     try {
+      context.session().recordUndoCheckpoint();
       if (result.type() == entry.type()) {
         context.session().document().updateCoords(entry.key(), result.coords());
       } else {

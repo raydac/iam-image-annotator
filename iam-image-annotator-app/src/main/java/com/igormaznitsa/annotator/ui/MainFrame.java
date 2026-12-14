@@ -955,7 +955,11 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     if (canvas == null) {
       return;
     }
+    if (canvas.isAddVertexPending() || canvas.hasDraft()) {
+      canvas.cancelActiveDrawing();
+    }
     if (canvas.session().undo()) {
+      canvas.clearHoveredHandle();
       canvas.repaintCanvas();
       canvas.refreshToolbarState();
       this.statusLabel.setText("Undo");
@@ -970,7 +974,11 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     if (canvas == null) {
       return;
     }
+    if (canvas.isAddVertexPending() || canvas.hasDraft()) {
+      canvas.cancelActiveDrawing();
+    }
     if (canvas.session().redo()) {
+      canvas.clearHoveredHandle();
       canvas.repaintCanvas();
       canvas.refreshToolbarState();
       this.statusLabel.setText("Redo");

@@ -1,6 +1,15 @@
 package com.igormaznitsa.annotator.ui.editor;
 
+import static java.lang.Math.clamp;
+import static java.lang.Math.floor;
+import static java.lang.Math.max;
+import static java.lang.Math.min;
+import static java.lang.Math.pow;
+import static java.lang.Math.round;
+import static java.util.Objects.requireNonNull;
+
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.api.model.ClassNames;
 import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.api.render.AnnotationOverlayRenderer;
@@ -11,18 +20,24 @@ import com.igormaznitsa.annotator.ui.dialog.DialogParents;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -46,15 +61,34 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
 
   private static final int GRID_STEP = 32;
   private static final int CHECKER_SIZE = 16;
+  private static final double MIN_ZOOM = 0.1;
+  private static final double MAX_ZOOM = 8.0;
+  private static final double WHEEL_ZOOM_STEP = 1.15;
+  private static final double VERTEX_RADIUS_SCREEN_PX = 5.5;
+  private static final double VERTEX_HOVER_RADIUS_SCREEN_PX = 7.0;
+  private static final double ROTATION_KNOB_HALF_SCREEN_PX = 7.0;
+  private static final double ROTATION_KNOB_HOVER_HALF_SCREEN_PX = 8.5;
+  private static final double PIVOT_CROSS_HALF_SCREEN_PX = 5.0;
+  private static final double ADD_PREVIEW_RADIUS_SCREEN_PX = 6.5;
+
   private static final Color CHECKER_LIGHT = new Color(88, 88, 88);
   private static final Color CHECKER_DARK = new Color(64, 64, 64);
   private static final Color IMAGE_BORDER = new Color(235, 235, 235, 180);
-  private static final java.awt.Color SELECTION_GREEN = new java.awt.Color(80, 230, 90);
-  private static final java.awt.Color SELECTION_GREEN_DARK = new java.awt.Color(0, 150, 40);
-  private static final java.awt.Color LOCKED_HANDLE = new java.awt.Color(160, 160, 160);
-  private static final java.awt.Color LOCKED_HANDLE_DARK = new java.awt.Color(90, 90, 90);
-  private static final Color CLASS_LABEL_BACKGROUND = new Color(0, 0, 0, 170);
+  private static final Color SELECTION_GREEN = new Color(80, 230, 90);
+  private static final Color SELECTION_GREEN_DARK = new Color(0, 140, 40);
+  private static final Color SELECTED_VERTEX_GOLD = new Color(255, 200, 60);
+  private static final Color HOVER_RING_COLOR = new Color(255, 255, 255, 235);
+  private static final Color ADD_PREVIEW_FILL = new Color(0, 220, 255, 220);
+  private static final Color ADD_PREVIEW_OUTLINE = new Color(0, 70, 95);
+  private static final Color LOCKED_HANDLE = new Color(160, 160, 160);
+  private static final Color LOCKED_HANDLE_DARK = new Color(90, 90, 90);
+  private static final Color CLASS_LABEL_BACKGROUND = new Color(0, 0, 0, 175);
   private static final Color CLASS_LABEL_FOREGROUND = Color.WHITE;
+  private static final Color BADGE_BACKGROUND = new Color(0, 0, 0, 170);
+
+  private static final int MENU_SHORTCUT_MASK =
+      Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+
   private final EditorSession session;
   private final AnnotationOverlayRenderer overlayRenderer = new AnnotationOverlayRenderer();
   private final Consumer<String> statusConsumer;
@@ -62,12 +96,18 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   private MouseToolAdapter activeMouseTool;
   private EditImageTool activeEditTool;
   private EditorDraft draft;
+  private AnnotationHandle hoveredHandle;
+  private NormPoint addVertexPreview;
   private Double rotationArmAngleRad;
   private double zoom = 1.0;
   private boolean gridVisible;
   private boolean classNamesVisible;
   private boolean addVertexPending;
   private Point lastImagePoint;
+  private Cursor toolCursor = Cursor.getDefaultCursor();
+  private boolean panning;
+  private Point panStartViewportPoint;
+  private Point panStartViewPosition;
   private Runnable selectionListener = () -> {
   };
   private Runnable selectToolActivator = () -> {
@@ -77,9 +117,9 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       final EditorSession session,
       final Consumer<String> statusConsumer,
       final Runnable dirtyListener) {
-    this.session = Objects.requireNonNull(session, "session");
-    this.statusConsumer = Objects.requireNonNull(statusConsumer, "statusConsumer");
-    this.dirtyListener = Objects.requireNonNull(dirtyListener, "dirtyListener");
+    this.session = requireNonNull(session, "session");
+    this.statusConsumer = requireNonNull(statusConsumer, "statusConsumer");
+    this.dirtyListener = requireNonNull(dirtyListener, "dirtyListener");
     this.setBackground(new Color(48, 48, 48));
     this.setOpaque(true);
     this.setFocusable(true);
@@ -94,6 +134,27 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
 
   public void setActiveEditTool(final EditImageTool tool) {
     this.activeEditTool = tool;
+  }
+
+  public void setToolCursor(final Cursor cursor) {
+    this.toolCursor = cursor == null ? Cursor.getDefaultCursor() : cursor;
+    this.applyEffectiveCursor(this.toolCursor);
+  }
+
+  public void setTransientCursor(final Cursor cursor) {
+    this.applyEffectiveCursor(cursor == null ? this.toolCursor : cursor);
+  }
+
+  public void setHoveredHandle(final AnnotationHandle handle) {
+    if (Objects.equals(this.hoveredHandle, handle)) {
+      return;
+    }
+    this.hoveredHandle = handle;
+    this.repaint();
+  }
+
+  public void clearHoveredHandle() {
+    this.setHoveredHandle(null);
   }
 
   public boolean hasDraft() {
@@ -122,6 +183,10 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
 
   public void setAddVertexPending(final boolean pending) {
     this.addVertexPending = pending;
+    this.addVertexPreview = null;
+    this.applyEffectiveCursor(
+        pending ? Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR) : this.toolCursor);
+    this.repaint();
   }
 
   public void setDraft(final EditorDraft draft) {
@@ -130,6 +195,9 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   }
 
   public void clearDraft() {
+    if (this.draft == null) {
+      return;
+    }
     this.draft = null;
     this.repaint();
   }
@@ -143,18 +211,25 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   }
 
   public void adjustZoom(final double factor) {
-    this.zoom = Math.max(0.1, Math.min(8.0, this.zoom * factor));
-    this.recomputePreferredSize();
-    this.repaint();
-    this.publishCursorStatus();
+    final Point anchor = this.viewportCenterInCanvas();
+    this.applyZoom(clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM), anchor);
+  }
+
+  public void resetZoom() {
+    final Point anchor = this.viewportCenterInCanvas();
+    this.applyZoom(1.0, anchor);
+  }
+
+  public void adjustZoomAt(final double factor, final Point canvasAnchor) {
+    this.applyZoom(clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM), canvasAnchor);
   }
 
   public void setSelectionListener(final Runnable selectionListener) {
-    this.selectionListener = Objects.requireNonNull(selectionListener, "selectionListener");
+    this.selectionListener = requireNonNull(selectionListener, "selectionListener");
   }
 
   public void setSelectToolActivator(final Runnable selectToolActivator) {
-    this.selectToolActivator = Objects.requireNonNull(selectToolActivator, "selectToolActivator");
+    this.selectToolActivator = requireNonNull(selectToolActivator, "selectToolActivator");
   }
 
   public void activateSelectTool() {
@@ -208,12 +283,16 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   @Override
   public void selectAnnotation(final String key) {
     this.session.selectAnnotation(key);
+    this.hoveredHandle = null;
+    this.addVertexPreview = null;
     this.notifySelectionChanged();
   }
 
   @Override
   public void clearSelection() {
     this.session.clearSelection();
+    this.hoveredHandle = null;
+    this.addVertexPreview = null;
     this.notifySelectionChanged();
   }
 
@@ -254,16 +333,42 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   public Point imagePointFromScreen(final Point screenPoint) {
     final Point origin = this.imageOrigin();
     return new Point(
-        (int) Math.round((screenPoint.x - origin.x) / this.zoom),
-        (int) Math.round((screenPoint.y - origin.y) / this.zoom));
+        (int) floor((screenPoint.x - origin.x) / this.zoom),
+        (int) floor((screenPoint.y - origin.y) / this.zoom));
+  }
+
+  @Override
+  public Point2D.Double imagePointDoubleFromScreen(final Point screenPoint) {
+    final Point origin = this.imageOrigin();
+    return new Point2D.Double(
+        (screenPoint.x - origin.x) / this.zoom,
+        (screenPoint.y - origin.y) / this.zoom);
+  }
+
+  @Override
+  public NormPoint normPointFromScreen(final Point screenPoint) {
+    final Point2D.Double imagePoint = this.imagePointDoubleFromScreen(screenPoint);
+    final int width = max(1, this.image().getWidth());
+    final int height = max(1, this.image().getHeight());
+    return NormPoint.of(
+        clamp(imagePoint.x / width, 0.0, 1.0),
+        clamp(imagePoint.y / height, 0.0, 1.0));
+  }
+
+  @Override
+  public NormPoint unclampedNormPointFromScreen(final Point screenPoint) {
+    final Point2D.Double imagePoint = this.imagePointDoubleFromScreen(screenPoint);
+    final int width = max(1, this.image().getWidth());
+    final int height = max(1, this.image().getHeight());
+    return NormPoint.of(imagePoint.x / width, imagePoint.y / height);
   }
 
   @Override
   public Point screenPointFromImage(final double normX, final double normY) {
     final Point origin = this.imageOrigin();
     return new Point(
-        origin.x + (int) Math.round(normX * this.image().getWidth() * this.zoom),
-        origin.y + (int) Math.round(normY * this.image().getHeight() * this.zoom));
+        origin.x + (int) round(normX * this.image().getWidth() * this.zoom),
+        origin.y + (int) round(normY * this.image().getHeight() * this.zoom));
   }
 
   @Override
@@ -274,102 +379,159 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   @Override
   public String askClassId(final String title, final String defaultValue) {
     this.refreshDisplay();
-    final String input =
-        JOptionPane.showInputDialog(DialogParents.frameOrSelf(this),
-            "Class label (alphanumeric, _, ., -):", title,
-            JOptionPane.QUESTION_MESSAGE);
-    if (input == null || input.isBlank()) {
-      return null;
-    }
-    try {
-      return ClassNames.normalize(input.trim());
-    } catch (final IllegalArgumentException exception) {
-      JOptionPane.showMessageDialog(DialogParents.frameOrSelf(this), exception.getMessage(),
-          "Invalid class",
-          JOptionPane.ERROR_MESSAGE);
-      return this.askClassId(title, defaultValue);
+    String current = defaultValue == null ? "" : defaultValue;
+    while (true) {
+      final Object response = JOptionPane.showInputDialog(
+          DialogParents.frameOrSelf(this),
+          "Class label (alphanumeric, _, ., -):",
+          title,
+          JOptionPane.QUESTION_MESSAGE,
+          null,
+          null,
+          current);
+      if (response == null) {
+        return null;
+      }
+      final String input = response.toString();
+      if (input.isBlank()) {
+        return null;
+      }
+      try {
+        return ClassNames.normalize(input.strip());
+      } catch (final IllegalArgumentException exception) {
+        JOptionPane.showMessageDialog(
+            DialogParents.frameOrSelf(this),
+            exception.getMessage(),
+            "Invalid class",
+            JOptionPane.ERROR_MESSAGE);
+        current = input;
+      }
     }
   }
 
   @Override
   protected void paintComponent(final Graphics graphics) {
     super.paintComponent(graphics);
-    final Graphics2D g2 = (Graphics2D) graphics.create();
-    this.paintCheckerboard(g2);
     final Point imageOrigin = this.imageOrigin();
-    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-        RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    g2.translate(imageOrigin.x, imageOrigin.y);
-    g2.scale(this.zoom, this.zoom);
-    g2.drawImage(this.image(), 0, 0, null);
-    if (this.gridVisible) {
-      this.paintGrid(g2);
-    }
     final int imageWidth = this.image().getWidth();
     final int imageHeight = this.image().getHeight();
-    for (final AnnotationEntry entry : this.session.document().entries()) {
-      final boolean selected = this.session.selectedAnnotation()
-          .map(key -> key.equals(entry.key()))
-          .orElse(false);
-      this.overlayRenderer.paintAnnotation(
-          g2,
-          imageWidth,
-          imageHeight,
-          entry,
-          true,
-          selected,
-          this.zoom);
+
+    final Graphics2D screenG2 = (Graphics2D) graphics.create();
+    try {
+      this.paintCheckerboard(screenG2);
+    } finally {
+      screenG2.dispose();
     }
-    if (this.classNamesVisible) {
-      this.paintClassNames(g2, imageWidth, imageHeight);
+
+    final Graphics2D imageG2 = (Graphics2D) graphics.create();
+    try {
+      imageG2.setRenderingHint(
+          RenderingHints.KEY_INTERPOLATION,
+          this.zoom >= 2.0
+              ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
+              : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      imageG2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+      imageG2.translate(imageOrigin.x, imageOrigin.y);
+      imageG2.scale(this.zoom, this.zoom);
+      imageG2.drawImage(this.image(), 0, 0, null);
+      if (this.gridVisible) {
+        this.paintGrid(imageG2);
+      }
+      for (final AnnotationEntry entry : this.session.document().entries()) {
+        final boolean selected = this.session.selectedAnnotation()
+            .map(entry.key()::equals)
+            .orElse(false);
+        this.overlayRenderer.paintAnnotation(
+            imageG2,
+            imageWidth,
+            imageHeight,
+            entry,
+            true,
+            selected,
+            this.zoom);
+      }
+      if (this.draft != null) {
+        this.paintDraft(imageG2, imageWidth, imageHeight);
+      }
+    } finally {
+      imageG2.dispose();
     }
-    if (this.draft != null) {
-      this.paintDraft(g2, imageWidth, imageHeight);
+
+    final Graphics2D overlayG2 = (Graphics2D) graphics.create();
+    try {
+      overlayG2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+          RenderingHints.VALUE_ANTIALIAS_ON);
+      overlayG2.setRenderingHint(
+          RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      this.paintImageBorder(overlayG2, imageOrigin);
+      if (this.classNamesVisible) {
+        this.paintClassNames(overlayG2, imageOrigin, imageWidth, imageHeight);
+      }
+      this.session.selectedAnnotation()
+          .flatMap(this.session.document()::findByKey)
+          .filter(AnnotationEntry::visible)
+          .ifPresent(entry ->
+              this.paintSelectionHandles(overlayG2, imageOrigin, imageWidth, imageHeight, entry));
+      if (this.addVertexPending && this.addVertexPreview != null) {
+        this.paintAddVertexPreview(
+            overlayG2, imageOrigin, imageWidth, imageHeight, this.addVertexPreview);
+      }
+    } finally {
+      overlayG2.dispose();
     }
-    this.session.selectedAnnotation()
-        .flatMap(key -> this.session.document().findByKey(key))
-        .filter(AnnotationEntry::visible)
-        .ifPresent(entry -> this.paintSelectionHandles(g2, imageWidth, imageHeight, entry));
-    this.paintImageBorder(g2, imageWidth, imageHeight);
-    g2.dispose();
   }
 
   private void paintCheckerboard(final Graphics2D graphics) {
-    for (int y = 0; y < this.getHeight(); y += CHECKER_SIZE) {
-      for (int x = 0; x < this.getWidth(); x += CHECKER_SIZE) {
-        final boolean light = ((x / CHECKER_SIZE) + (y / CHECKER_SIZE)) % 2 == 0;
-        graphics.setColor(light ? CHECKER_LIGHT : CHECKER_DARK);
+    final Rectangle clip = graphics.getClipBounds();
+    final int startX = clip == null ? 0 : max(0, clip.x);
+    final int startY = clip == null ? 0 : max(0, clip.y);
+    final int endX = clip == null ? this.getWidth() : min(this.getWidth(), clip.x + clip.width);
+    final int endY = clip == null ? this.getHeight() : min(this.getHeight(), clip.y + clip.height);
+    if (startX >= endX || startY >= endY) {
+      return;
+    }
+    graphics.setColor(CHECKER_DARK);
+    graphics.fillRect(startX, startY, endX - startX, endY - startY);
+    graphics.setColor(CHECKER_LIGHT);
+    final int firstTileX = (startX / CHECKER_SIZE) * CHECKER_SIZE;
+    final int firstTileY = (startY / CHECKER_SIZE) * CHECKER_SIZE;
+    for (int y = firstTileY; y < endY; y += CHECKER_SIZE) {
+      final int tileRow = y / CHECKER_SIZE;
+      int x = firstTileX;
+      if ((((x / CHECKER_SIZE) + tileRow) & 1) != 0) {
+        x += CHECKER_SIZE;
+      }
+      for (; x < endX; x += CHECKER_SIZE * 2) {
         graphics.fillRect(x, y, CHECKER_SIZE, CHECKER_SIZE);
       }
     }
   }
 
-  private void paintImageBorder(
-      final Graphics2D graphics,
-      final int imageWidth,
-      final int imageHeight) {
+  private void paintImageBorder(final Graphics2D graphics, final Point origin) {
+    final Dimension size = this.imageDisplaySize();
+    graphics.setComposite(AlphaComposite.SrcOver);
     graphics.setColor(IMAGE_BORDER);
-    graphics.setStroke(new BasicStroke((float) Math.max(1.0, 1.0 / this.zoom)));
-    graphics.drawRect(0, 0, imageWidth - 1, imageHeight - 1);
+    graphics.setStroke(new BasicStroke(1.0f));
+    graphics.drawRect(origin.x, origin.y, max(0, size.width - 1), max(0, size.height - 1));
   }
 
   private void paintClassNames(
       final Graphics2D graphics,
+      final Point origin,
       final int imageWidth,
       final int imageHeight) {
-    graphics.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0f));
-    graphics.setFont(graphics.getFont().deriveFont((float) Math.max(10.0, 13.0 / this.zoom)));
-
+    graphics.setComposite(AlphaComposite.SrcOver);
+    graphics.setFont(graphics.getFont().deriveFont(Font.PLAIN, 12.0f));
     for (final AnnotationEntry entry : this.session.document().entries()) {
       if (entry.visible()) {
-        this.paintClassName(graphics, imageWidth, imageHeight, entry);
+        this.paintClassName(graphics, origin, imageWidth, imageHeight, entry);
       }
     }
   }
 
   private void paintClassName(
       final Graphics2D graphics,
+      final Point origin,
       final int imageWidth,
       final int imageHeight,
       final AnnotationEntry entry) {
@@ -378,76 +540,119 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
     final String text = entry.id();
     final int textWidth = metrics.stringWidth(text);
     final int textHeight = metrics.getAscent() + metrics.getDescent();
-    final double paddingX = Math.max(4.0, 5.0 / this.zoom);
-    final double paddingY = Math.max(2.0, 3.0 / this.zoom);
-    final double gap = Math.max(3.0, 5.0 / this.zoom);
-    final double x = center.x() * imageWidth - textWidth / 2.0 - paddingX;
-    final double y = center.y() * imageHeight + gap;
+    final double paddingX = 6.0;
+    final double paddingY = 3.0;
+    final double gap = 6.0;
     final double width = textWidth + paddingX * 2.0;
     final double height = textHeight + paddingY * 2.0;
-    final double arc = 8.0 / this.zoom;
+    final Dimension displaySize = this.imageDisplaySize();
+    final double cx = this.screenX(origin, center.x(), imageWidth);
+    final double cy = this.screenY(origin, center.y(), imageHeight);
+    double x = cx - width / 2.0;
+    if (width <= displaySize.width) {
+      x = clamp(x, origin.x, origin.x + displaySize.width - width);
+    }
+    double y = cy + gap;
+    if (y + height > origin.y + displaySize.height) {
+      y = max(origin.y, cy - gap - height);
+    }
 
     graphics.setColor(CLASS_LABEL_BACKGROUND);
-    graphics.fill(new RoundRectangle2D.Double(x, y, width, height, arc, arc));
+    graphics.fill(new RoundRectangle2D.Double(x, y, width, height, 8.0, 8.0));
     graphics.setColor(CLASS_LABEL_FOREGROUND);
-    graphics.drawString(
-        text,
-        (float) (x + paddingX),
-        (float) (y + paddingY + metrics.getAscent()));
+    graphics.drawString(text, (float) (x + paddingX), (float) (y + paddingY + metrics.getAscent()));
   }
 
   private void paintSelectionHandles(
       final Graphics2D graphics,
+      final Point origin,
       final int imageWidth,
       final int imageHeight,
-      final com.igormaznitsa.annotator.api.model.AnnotationEntry entry) {
-    final double vertexRadius = Math.max(4.0, 6.0 / this.zoom);
+      final AnnotationEntry entry) {
+    graphics.setComposite(AlphaComposite.SrcOver);
     if (!entry.locked()) {
-      this.paintRotationHandle(graphics, imageWidth, imageHeight, entry, vertexRadius);
+      this.paintRotationHandle(graphics, origin, imageWidth, imageHeight, entry);
     }
     final List<NormPoint> handles = AnnotationSelectionEditor.handlePositions(entry);
     final int selectedVertex = this.session.selectedVertexIndex().orElse(-1);
-    final float outline = (float) Math.max(1.0, 1.5 / this.zoom);
-    graphics.setStroke(new BasicStroke(outline));
+    final boolean mutable = AnnotationSelectionEditor.supportsMutableVertices(entry.type());
+    graphics.setStroke(new BasicStroke(1.5f));
     for (int i = 0; i < handles.size(); i++) {
       final NormPoint point = handles.get(i);
-      final double px = point.x() * imageWidth;
-      final double py = point.y() * imageHeight;
-      final boolean selected = !entry.locked()
-          && i == selectedVertex
-          && AnnotationSelectionEditor.supportsMutableVertices(entry.type());
+      final double sx = this.screenX(origin, point.x(), imageWidth);
+      final double sy = this.screenY(origin, point.y(), imageHeight);
+      final boolean selected = !entry.locked() && mutable && i == selectedVertex;
+      final boolean hovered = !entry.locked()
+          && this.hoveredHandle instanceof AnnotationHandle.Vertex(String key, int index)
+          && key.equals(entry.key())
+          && index == i;
+      final double radius =
+          (selected || hovered) ? VERTEX_HOVER_RADIUS_SCREEN_PX : VERTEX_RADIUS_SCREEN_PX;
+      final double haloPad = (hovered || selected) ? 2.0 : 1.3;
+
+      graphics.setColor(Color.BLACK);
+      graphics.fill(new Ellipse2D.Double(
+          sx - radius - haloPad - 0.8,
+          sy - radius - haloPad - 0.8,
+          (radius + haloPad + 0.8) * 2.0,
+          (radius + haloPad + 0.8) * 2.0));
+      graphics.setColor(HOVER_RING_COLOR);
+      graphics.fill(new Ellipse2D.Double(
+          sx - radius - haloPad,
+          sy - radius - haloPad,
+          (radius + haloPad) * 2.0,
+          (radius + haloPad) * 2.0));
       graphics.setColor(selected
-          ? new java.awt.Color(255, 200, 60)
+          ? SELECTED_VERTEX_GOLD
           : entry.locked() ? LOCKED_HANDLE : SELECTION_GREEN);
-      graphics.fill(
-          new java.awt.geom.Ellipse2D.Double(px - vertexRadius, py - vertexRadius, vertexRadius * 2,
-              vertexRadius * 2));
+      graphics.fill(new Ellipse2D.Double(sx - radius, sy - radius, radius * 2.0, radius * 2.0));
       graphics.setColor(entry.locked() ? LOCKED_HANDLE_DARK : SELECTION_GREEN_DARK);
-      graphics.draw(
-          new java.awt.geom.Ellipse2D.Double(px - vertexRadius, py - vertexRadius, vertexRadius * 2,
-              vertexRadius * 2));
+      graphics.draw(new Ellipse2D.Double(sx - radius, sy - radius, radius * 2.0, radius * 2.0));
     }
-    if (entry.type() == com.igormaznitsa.annotator.api.model.AnnotationType.OBB &&
-        handles.size() == 4) {
-      graphics.setColor(java.awt.Color.WHITE);
-      final float fontSize = (float) Math.max(10.0, 12.0 / this.zoom);
-      graphics.setFont(graphics.getFont().deriveFont(fontSize));
-      for (int i = 0; i < handles.size(); i++) {
-        final NormPoint point = handles.get(i);
-        final double px = point.x() * imageWidth;
-        final double py = point.y() * imageHeight;
-        graphics.drawString(String.valueOf(i + 1), (float) px + (float) vertexRadius + 2f,
-            (float) py - 2f);
+    if (entry.type() == AnnotationType.OBB && handles.size() == 4) {
+      this.paintObbCornerNumbers(graphics, origin, imageWidth, imageHeight, handles);
+    }
+  }
+
+  private void paintObbCornerNumbers(
+      final Graphics2D graphics,
+      final Point origin,
+      final int imageWidth,
+      final int imageHeight,
+      final List<NormPoint> handles) {
+    graphics.setFont(graphics.getFont().deriveFont(Font.BOLD, 11.0f));
+    final FontMetrics metrics = graphics.getFontMetrics();
+    final Dimension displaySize = this.imageDisplaySize();
+    for (int i = 0; i < handles.size(); i++) {
+      final NormPoint point = handles.get(i);
+      final double sx = this.screenX(origin, point.x(), imageWidth);
+      final double sy = this.screenY(origin, point.y(), imageHeight);
+      final String label = Integer.toString(i + 1);
+      final int textW = metrics.stringWidth(label);
+      final int textH = metrics.getAscent();
+      final double badgeW = textW + 6.0;
+      final double badgeH = textH + 5.0;
+      double bx = sx + VERTEX_HOVER_RADIUS_SCREEN_PX + 3.0;
+      if (bx + badgeW - 3.0 > origin.x + displaySize.width) {
+        bx = sx - VERTEX_HOVER_RADIUS_SCREEN_PX - badgeW + 1.0;
       }
+      double by = sy - textH - 2.0;
+      if (by - 2.0 < origin.y) {
+        by = sy + VERTEX_HOVER_RADIUS_SCREEN_PX + 4.0;
+      }
+      graphics.setColor(BADGE_BACKGROUND);
+      graphics.fill(new RoundRectangle2D.Double(bx - 3.0, by - 2.0, badgeW, badgeH, 5.0, 5.0));
+      graphics.setColor(Color.WHITE);
+      graphics.drawString(label, (float) bx, (float) (by + textH));
     }
   }
 
   private void paintRotationHandle(
       final Graphics2D graphics,
+      final Point origin,
       final int imageWidth,
       final int imageHeight,
-      final com.igormaznitsa.annotator.api.model.AnnotationEntry entry,
-      final double vertexRadius) {
+      final AnnotationEntry entry) {
     if (!AnnotationSelectionEditor.supportsRotation(entry.type())) {
       return;
     }
@@ -456,88 +661,81 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
         entry,
         imageWidth,
         imageHeight,
-        armAngle);
+        armAngle,
+        this.zoom);
     if (handle.isEmpty()) {
       return;
     }
     final NormPoint displayCentroid =
         Geometry.clampNormPoint(AnnotationSelectionEditor.centroid(entry));
-    final double cx = displayCentroid.x() * imageWidth;
-    final double cy = displayCentroid.y() * imageHeight;
-    final double hx = handle.get().x() * imageWidth;
-    final double hy = handle.get().y() * imageHeight;
-    final float armStroke = (float) Math.max(2.0, 2.5 / this.zoom);
-    final double pivotRadius = Math.max(3.5, 5.0 / this.zoom);
-    final double knobRadius = Math.max(vertexRadius + 3.0, 9.0 / this.zoom);
-    graphics.setStroke(new BasicStroke(armStroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-    graphics.setColor(SELECTION_GREEN);
-    graphics.drawLine((int) Math.round(cx), (int) Math.round(cy), (int) Math.round(hx),
-        (int) Math.round(hy));
-    this.paintCentroidCross(graphics, cx, cy, pivotRadius, armStroke);
-    this.paintRotationKnob(graphics, hx, hy, knobRadius, armStroke);
+    final double cx = this.screenX(origin, displayCentroid.x(), imageWidth);
+    final double cy = this.screenY(origin, displayCentroid.y(), imageHeight);
+    final double hx = this.screenX(origin, handle.get().x(), imageWidth);
+    final double hy = this.screenY(origin, handle.get().y(), imageHeight);
+    final boolean hovered = this.hoveredHandle instanceof AnnotationHandle.Rotate(String key)
+        && key.equals(entry.key());
+
+    graphics.setStroke(new BasicStroke(3.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    graphics.setColor(Color.WHITE);
+    graphics.draw(new Line2D.Double(cx, cy, hx, hy));
+    graphics.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    graphics.setColor(SELECTION_GREEN_DARK);
+    graphics.draw(new Line2D.Double(cx, cy, hx, hy));
+
+    this.paintCentroidCross(graphics, cx, cy);
+    this.paintRotationKnob(graphics, hx, hy, hovered);
   }
 
-  private void paintCentroidCross(
-      final Graphics2D graphics,
-      final double cx,
-      final double cy,
-      final double armHalfLength,
-      final float strokeWidth) {
-    final float outlineStroke = strokeWidth + (float) Math.max(0.5, 1.0 / this.zoom);
-    graphics.setStroke(
-        new BasicStroke(outlineStroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+  private void paintCentroidCross(final Graphics2D graphics, final double cx, final double cy) {
+    final double arm = PIVOT_CROSS_HALF_SCREEN_PX;
+    graphics.setStroke(new BasicStroke(3.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
     graphics.setColor(Color.WHITE);
-    graphics.drawLine(
-        (int) Math.round(cx - armHalfLength),
-        (int) Math.round(cy),
-        (int) Math.round(cx + armHalfLength),
-        (int) Math.round(cy));
-    graphics.drawLine(
-        (int) Math.round(cx),
-        (int) Math.round(cy - armHalfLength),
-        (int) Math.round(cx),
-        (int) Math.round(cy + armHalfLength));
-    graphics.setStroke(new BasicStroke(strokeWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    graphics.draw(new Line2D.Double(cx - arm, cy, cx + arm, cy));
+    graphics.draw(new Line2D.Double(cx, cy - arm, cx, cy + arm));
+
+    graphics.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
     graphics.setColor(SELECTION_GREEN_DARK);
-    graphics.drawLine(
-        (int) Math.round(cx - armHalfLength),
-        (int) Math.round(cy),
-        (int) Math.round(cx + armHalfLength),
-        (int) Math.round(cy));
-    graphics.drawLine(
-        (int) Math.round(cx),
-        (int) Math.round(cy - armHalfLength),
-        (int) Math.round(cx),
-        (int) Math.round(cy + armHalfLength));
-    graphics.setColor(SELECTION_GREEN);
-    graphics.drawLine(
-        (int) Math.round(cx - armHalfLength * 0.85),
-        (int) Math.round(cy),
-        (int) Math.round(cx + armHalfLength * 0.85),
-        (int) Math.round(cy));
-    graphics.drawLine(
-        (int) Math.round(cx),
-        (int) Math.round(cy - armHalfLength * 0.85),
-        (int) Math.round(cx),
-        (int) Math.round(cy + armHalfLength * 0.85));
+    graphics.draw(new Line2D.Double(cx - arm, cy, cx + arm, cy));
+    graphics.draw(new Line2D.Double(cx, cy - arm, cx, cy + arm));
   }
 
   private void paintRotationKnob(
       final Graphics2D graphics,
       final double hx,
       final double hy,
-      final double halfSize,
-      final float strokeWidth) {
+      final boolean hovered) {
+    final double half =
+        hovered ? ROTATION_KNOB_HOVER_HALF_SCREEN_PX : ROTATION_KNOB_HALF_SCREEN_PX;
     final Rectangle2D.Double square =
-        new Rectangle2D.Double(hx - halfSize, hy - halfSize, halfSize * 2, halfSize * 2);
-    graphics.setColor(SELECTION_GREEN);
+        new Rectangle2D.Double(hx - half, hy - half, half * 2.0, half * 2.0);
+    graphics.setColor(hovered ? SELECTED_VERTEX_GOLD : SELECTION_GREEN);
     graphics.fill(square);
-    graphics.setStroke(new BasicStroke(strokeWidth + (float) Math.max(0.5, 1.0 / this.zoom)));
+    graphics.setStroke(new BasicStroke(3.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
     graphics.setColor(Color.WHITE);
     graphics.draw(square);
-    graphics.setStroke(new BasicStroke(strokeWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    graphics.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
     graphics.setColor(SELECTION_GREEN_DARK);
     graphics.draw(square);
+  }
+
+  private void paintAddVertexPreview(
+      final Graphics2D graphics,
+      final Point origin,
+      final int imageWidth,
+      final int imageHeight,
+      final NormPoint point) {
+    final double sx = this.screenX(origin, point.x(), imageWidth);
+    final double sy = this.screenY(origin, point.y(), imageHeight);
+    final double radius = ADD_PREVIEW_RADIUS_SCREEN_PX;
+    graphics.setComposite(AlphaComposite.SrcOver);
+    graphics.setColor(Color.WHITE);
+    graphics.fill(new Ellipse2D.Double(
+        sx - radius - 2.0, sy - radius - 2.0, (radius + 2.0) * 2.0, (radius + 2.0) * 2.0));
+    graphics.setColor(ADD_PREVIEW_FILL);
+    graphics.fill(new Ellipse2D.Double(sx - radius, sy - radius, radius * 2.0, radius * 2.0));
+    graphics.setStroke(new BasicStroke(1.5f));
+    graphics.setColor(ADD_PREVIEW_OUTLINE);
+    graphics.draw(new Ellipse2D.Double(sx - radius, sy - radius, radius * 2.0, radius * 2.0));
   }
 
   private void paintDraft(final Graphics2D graphics, final int imageWidth, final int imageHeight) {
@@ -556,6 +754,7 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
           polyline.points(),
           polyline.closed(),
           polyline.cursor(),
+          polyline.closingSnap(),
           this.zoom);
       case EditorDraft.Obbox obbox -> this.overlayRenderer.paintDraftObbox(
           graphics,
@@ -563,6 +762,7 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
           imageHeight,
           obbox.corners(),
           obbox.cursor().orElse(null),
+          obbox.freeQuad(),
           this.zoom);
       case EditorDraft.PendingShape pending -> this.paintPendingShape(
           graphics,
@@ -582,65 +782,80 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
         pending.type(),
         "#FFD000",
         pending.coords());
-    this.overlayRenderer.paintAnnotation(graphics, imageWidth, imageHeight, preview, true, true,
-        this.zoom);
+    this.overlayRenderer.paintAnnotation(
+        graphics, imageWidth, imageHeight, preview, true, true, this.zoom);
   }
 
   private void paintGrid(final Graphics2D graphics) {
     graphics.setColor(new Color(255, 255, 255, 48));
-    graphics.setStroke(new BasicStroke((float) Math.max(1.0, 1.0 / this.zoom)));
+    graphics.setStroke(new BasicStroke((float) (1.0 / max(MIN_ZOOM, this.zoom))));
     final int width = this.image().getWidth();
     final int height = this.image().getHeight();
-    for (int x = 0; x < width; x += GRID_STEP) {
-      graphics.drawLine(x, 0, x, height);
+    final Rectangle clip = graphics.getClipBounds();
+    final int minX = clip == null ? 0 : max(0, (clip.x / GRID_STEP) * GRID_STEP);
+    final int maxX = clip == null ? width : min(width, clip.x + clip.width + GRID_STEP);
+    final int minY = clip == null ? 0 : max(0, (clip.y / GRID_STEP) * GRID_STEP);
+    final int maxY = clip == null ? height : min(height, clip.y + clip.height + GRID_STEP);
+    for (int x = minX; x < maxX; x += GRID_STEP) {
+      graphics.drawLine(x, minY, x, maxY);
     }
-    for (int y = 0; y < height; y += GRID_STEP) {
-      graphics.drawLine(0, y, width, y);
+    for (int y = minY; y < maxY; y += GRID_STEP) {
+      graphics.drawLine(minX, y, maxX, y);
     }
   }
 
   private void registerKeyboardActions() {
-    final AbstractAction cancelDrawing = new AbstractAction() {
-      @Override
-      public void actionPerformed(final ActionEvent event) {
-        ImageCanvas.this.cancelActiveDrawing();
-      }
-    };
-    final KeyStroke escape = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
-    this.getInputMap(JComponent.WHEN_FOCUSED).put(escape, "cancelDrawing");
-    this.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(escape, "cancelDrawing");
-    this.getActionMap().put("cancelDrawing", cancelDrawing);
-    final AbstractAction completeDrawing = new AbstractAction() {
-      @Override
-      public void actionPerformed(final ActionEvent event) {
-        ImageCanvas.this.handleEditorKey(KeyEvent.VK_ENTER);
-      }
-    };
-    final int whenAncestor = JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT;
-    this.getInputMap(whenAncestor)
-        .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "completeDrawing");
-    this.getActionMap().put("completeDrawing", completeDrawing);
     final int whenFocused = JComponent.WHEN_FOCUSED;
-    final AbstractAction removeSelection = new AbstractAction() {
+    final int whenAncestor = JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT;
+
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancelDrawing",
+        this::cancelActiveDrawing);
+    this.bindKey(whenAncestor, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancelDrawing",
+        this::cancelActiveDrawing);
+    this.bindKey(whenAncestor, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "completeDrawing",
+        () -> this.handleEditorKey(KeyEvent.VK_ENTER));
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "removeSelection",
+        this::tryRemoveSelection);
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0),
+        "backspaceAction", this::handleBackspaceKey);
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_INSERT, 0), "insertVertexAfter",
+        this::tryInsertVertexAfterSelection);
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, 0), "zoomIn",
+        () -> this.adjustZoom(1.25));
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_PLUS, 0), "zoomIn",
+        () -> this.adjustZoom(1.25));
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_ADD, 0), "zoomIn",
+        () -> this.adjustZoom(1.25));
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, 0), "zoomOut",
+        () -> this.adjustZoom(0.8));
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_SUBTRACT, 0), "zoomOut",
+        () -> this.adjustZoom(0.8));
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_0, 0), "zoomReset",
+        this::resetZoom);
+    this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_NUMPAD0, 0), "zoomReset",
+        this::resetZoom);
+  }
+
+  private void bindKey(
+      final int condition,
+      final KeyStroke keyStroke,
+      final String actionKey,
+      final Runnable action) {
+    this.getInputMap(condition).put(keyStroke, actionKey);
+    this.getActionMap().put(actionKey, new AbstractAction() {
       @Override
       public void actionPerformed(final ActionEvent event) {
-        ImageCanvas.this.tryRemoveSelection();
+        action.run();
       }
-    };
-    this.getInputMap(whenFocused)
-        .put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "removeSelection");
-    this.getInputMap(whenFocused)
-        .put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "removeSelection");
-    this.getActionMap().put("removeSelection", removeSelection);
-    final AbstractAction insertVertexAfter = new AbstractAction() {
-      @Override
-      public void actionPerformed(final ActionEvent event) {
-        ImageCanvas.this.tryInsertVertexAfterSelection();
-      }
-    };
-    this.getInputMap(whenFocused)
-        .put(KeyStroke.getKeyStroke(KeyEvent.VK_INSERT, 0), "insertVertexAfter");
-    this.getActionMap().put("insertVertexAfter", insertVertexAfter);
+    });
+  }
+
+  private void handleBackspaceKey() {
+    if (this.activeEditTool != null
+        && this.activeEditTool.onKeyPress(this, KeyEvent.VK_BACK_SPACE)) {
+      return;
+    }
+    this.tryRemoveSelection();
   }
 
   private void tryRemoveSelection() {
@@ -671,19 +886,48 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   }
 
   private boolean tryHandleAddVertexClick(final MouseEvent event) {
-    if (!this.addVertexPending || event.getButton() != MouseEvent.BUTTON1) {
+    if (!this.addVertexPending) {
       return false;
     }
-    final Point imagePoint = this.imagePointFromScreen(event.getPoint());
+    if (event.getButton() == MouseEvent.BUTTON3) {
+      this.setAddVertexPending(false);
+      this.updateStatus("Add point cancelled");
+      this.refreshToolbarState();
+      return true;
+    }
+    if (event.getButton() != MouseEvent.BUTTON1) {
+      return true;
+    }
+    final NormPoint norm = this.unclampedNormPointFromScreen(event.getPoint());
     final int width = this.image().getWidth();
     final int height = this.image().getHeight();
-    final double normX = Geometry.clamp01((double) imagePoint.x / width);
-    final double normY = Geometry.clamp01((double) imagePoint.y / height);
-    if (VertexEditOperations.addVertexAt(this, normX, normY, width, height)) {
+    if (VertexEditOperations.addVertexAt(this, norm.x(), norm.y(), width, height)) {
       this.setAddVertexPending(false);
     }
     this.refreshToolbarState();
     return true;
+  }
+
+  private void updateAddVertexPreview(final MouseEvent event) {
+    final NormPoint nextPreview = this.selectedAnnotation()
+        .flatMap(this.session.document()::findByKey)
+        .filter(entry -> !entry.locked() && entry.visible())
+        .flatMap(entry -> {
+          final NormPoint norm = this.unclampedNormPointFromScreen(event.getPoint());
+          return AnnotationSelectionEditor.findVertexInsertion(
+              entry,
+              norm.x(),
+              norm.y(),
+              this.image().getWidth(),
+              this.image().getHeight(),
+              this.zoom);
+        })
+        .map(AnnotationSelectionEditor.VertexInsertion::point)
+        .orElse(null);
+    if (!Objects.equals(this.addVertexPreview, nextPreview)) {
+      this.addVertexPreview = nextPreview;
+      this.repaint();
+    }
   }
 
   private void registerMouseHandlers() {
@@ -691,6 +935,10 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       @Override
       public void mousePressed(final MouseEvent event) {
         ImageCanvas.this.requestFocusInWindow();
+        if (event.getButton() == MouseEvent.BUTTON2) {
+          ImageCanvas.this.startPanning(event);
+          return;
+        }
         if (ImageCanvas.this.tryHandleAddVertexClick(event)) {
           return;
         }
@@ -706,6 +954,10 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
 
       @Override
       public void mouseReleased(final MouseEvent event) {
+        if (ImageCanvas.this.panning && event.getButton() == MouseEvent.BUTTON2) {
+          ImageCanvas.this.stopPanning();
+          return;
+        }
         if (ImageCanvas.this.activeMouseTool != null) {
           ImageCanvas.this.activeMouseTool.mouseReleased(ImageCanvas.this, event);
         }
@@ -714,6 +966,10 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       @Override
       public void mouseDragged(final MouseEvent event) {
         ImageCanvas.this.trackCursor(event);
+        if (ImageCanvas.this.panning) {
+          ImageCanvas.this.updatePanning(event);
+          return;
+        }
         if (ImageCanvas.this.activeMouseTool != null) {
           ImageCanvas.this.activeMouseTool.mouseDragged(ImageCanvas.this, event);
         }
@@ -722,6 +978,10 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       @Override
       public void mouseMoved(final MouseEvent event) {
         ImageCanvas.this.trackCursor(event);
+        if (ImageCanvas.this.addVertexPending) {
+          ImageCanvas.this.updateAddVertexPreview(event);
+          return;
+        }
         if (ImageCanvas.this.activeMouseTool != null) {
           ImageCanvas.this.activeMouseTool.mouseMoved(ImageCanvas.this, event);
         }
@@ -729,21 +989,93 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
 
       @Override
       public void mouseClicked(final MouseEvent event) {
+        if (event.getButton() == MouseEvent.BUTTON2) {
+          return;
+        }
         if (ImageCanvas.this.activeMouseTool != null) {
           ImageCanvas.this.activeMouseTool.mouseClicked(ImageCanvas.this, event);
+        }
+      }
+
+      @Override
+      public void mouseExited(final MouseEvent event) {
+        ImageCanvas.this.clearHoveredHandle();
+        if (ImageCanvas.this.addVertexPreview != null) {
+          ImageCanvas.this.addVertexPreview = null;
+          ImageCanvas.this.repaint();
         }
       }
     };
     this.addMouseListener(adapter);
     this.addMouseMotionListener(adapter);
     this.addMouseWheelListener(event -> {
-      if (ImageCanvas.this.activeMouseTool != null) {
-        ImageCanvas.this.activeMouseTool.mouseWheelMoved(ImageCanvas.this, event);
+      if (this.isZoomWheelEvent(event)) {
+        this.handleZoomWheel(event);
+        return;
+      }
+      if (this.activeMouseTool != null) {
+        this.activeMouseTool.mouseWheelMoved(this, event);
       }
       if (!event.isConsumed()) {
-        ImageCanvas.this.forwardWheelToScrollPane(event);
+        this.forwardWheelToScrollPane(event);
       }
     });
+  }
+
+  private boolean isZoomWheelEvent(final MouseWheelEvent event) {
+    return event.isControlDown() || (event.getModifiersEx() & MENU_SHORTCUT_MASK) != 0;
+  }
+
+  private void handleZoomWheel(final MouseWheelEvent event) {
+    final double rotation = event.getPreciseWheelRotation() != 0.0
+        ? event.getPreciseWheelRotation()
+        : event.getWheelRotation();
+    if (rotation == 0.0) {
+      return;
+    }
+    event.consume();
+    this.adjustZoomAt(pow(WHEEL_ZOOM_STEP, -rotation), event.getPoint());
+  }
+
+  private void startPanning(final MouseEvent event) {
+    if (!(this.getParent() instanceof JViewport viewport)) {
+      return;
+    }
+    this.panning = true;
+    this.panStartViewportPoint = SwingUtilities.convertPoint(this, event.getPoint(), viewport);
+    this.panStartViewPosition = viewport.getViewPosition();
+    this.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
+  }
+
+  private void updatePanning(final MouseEvent event) {
+    if (!this.panning || !(this.getParent() instanceof JViewport viewport)) {
+      return;
+    }
+    final Point current = SwingUtilities.convertPoint(this, event.getPoint(), viewport);
+    final int dx = current.x - this.panStartViewportPoint.x;
+    final int dy = current.y - this.panStartViewportPoint.y;
+    final Dimension extent = viewport.getExtentSize();
+    final int maxX = max(0, this.getWidth() - extent.width);
+    final int maxY = max(0, this.getHeight() - extent.height);
+    final int nextX = clamp(this.panStartViewPosition.x - dx, 0, maxX);
+    final int nextY = clamp(this.panStartViewPosition.y - dy, 0, maxY);
+    viewport.setViewPosition(new Point(nextX, nextY));
+  }
+
+  private void stopPanning() {
+    this.panning = false;
+    this.panStartViewportPoint = null;
+    this.panStartViewPosition = null;
+    this.applyEffectiveCursor(
+        this.addVertexPending ? Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR) :
+            this.toolCursor);
+  }
+
+  private void applyEffectiveCursor(final Cursor cursor) {
+    if (this.panning) {
+      return;
+    }
+    this.setCursor(cursor);
   }
 
   private void forwardWheelToScrollPane(final MouseWheelEvent event) {
@@ -773,6 +1105,69 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
     }
   }
 
+  private void applyZoom(final double targetZoom, final Point canvasAnchor) {
+    final double oldZoom = this.zoom;
+    if (Math.abs(targetZoom - oldZoom) < 1e-9) {
+      return;
+    }
+    if (this.getParent() instanceof JViewport viewport && canvasAnchor != null) {
+      final Point oldOrigin = this.imageOrigin();
+      final Rectangle viewRect = viewport.getViewRect();
+      final double anchorInViewportX = canvasAnchor.x - viewRect.x;
+      final double anchorInViewportY = canvasAnchor.y - viewRect.y;
+      final double imageX = (canvasAnchor.x - oldOrigin.x) / oldZoom;
+      final double imageY = (canvasAnchor.y - oldOrigin.y) / oldZoom;
+
+      this.zoom = targetZoom;
+      final Dimension newImageSize = this.imageDisplaySize();
+      this.setPreferredSize(newImageSize);
+      if (SwingUtilities.getAncestorOfClass(JScrollPane.class,
+          this) instanceof JScrollPane scroll) {
+        scroll.validate();
+      } else {
+        this.revalidate();
+      }
+      final Dimension extent = viewport.getExtentSize();
+      final int newCanvasWidth = max(extent.width, newImageSize.width);
+      final int newCanvasHeight = max(extent.height, newImageSize.height);
+      this.setSize(newCanvasWidth, newCanvasHeight);
+
+      final Point newOrigin = new Point(
+          max(0, (newCanvasWidth - newImageSize.width) / 2),
+          max(0, (newCanvasHeight - newImageSize.height) / 2));
+      final int nextViewX = clamp(
+          round(newOrigin.x + imageX * targetZoom - anchorInViewportX),
+          0,
+          max(0, newCanvasWidth - extent.width));
+      final int nextViewY = clamp(
+          round(newOrigin.y + imageY * targetZoom - anchorInViewportY),
+          0,
+          max(0, newCanvasHeight - extent.height));
+      viewport.setViewPosition(new Point(nextViewX, nextViewY));
+    } else {
+      this.zoom = targetZoom;
+      this.recomputePreferredSize();
+    }
+    this.repaint();
+    this.publishCursorStatus();
+  }
+
+  private Point viewportCenterInCanvas() {
+    if (this.getParent() instanceof JViewport viewport) {
+      final Rectangle viewRect = viewport.getViewRect();
+      return new Point(viewRect.x + viewRect.width / 2, viewRect.y + viewRect.height / 2);
+    }
+    return new Point(this.getWidth() / 2, this.getHeight() / 2);
+  }
+
+  private double screenX(final Point origin, final double normX, final int imageWidth) {
+    return origin.x + normX * imageWidth * this.zoom;
+  }
+
+  private double screenY(final Point origin, final double normY, final int imageHeight) {
+    return origin.y + normY * imageHeight * this.zoom;
+  }
+
   private void trackCursor(final MouseEvent event) {
     this.lastImagePoint = this.imagePointFromScreen(event.getPoint());
     this.publishCursorStatus();
@@ -782,8 +1177,8 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
     if (this.lastImagePoint == null) {
       return;
     }
-    final int width = Math.max(1, this.image().getWidth());
-    final int height = Math.max(1, this.image().getHeight());
+    final int width = max(1, this.image().getWidth());
+    final int height = max(1, this.image().getHeight());
     final double nx = this.lastImagePoint.x / (double) width;
     final double ny = this.lastImagePoint.y / (double) height;
     final String text = String.format(
@@ -805,15 +1200,15 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
 
   private Dimension imageDisplaySize() {
     return new Dimension(
-        (int) Math.round(this.image().getWidth() * this.zoom),
-        (int) Math.round(this.image().getHeight() * this.zoom));
+        max(1, (int) round(this.image().getWidth() * this.zoom)),
+        max(1, (int) round(this.image().getHeight() * this.zoom)));
   }
 
   private Point imageOrigin() {
     final Dimension size = this.imageDisplaySize();
     return new Point(
-        Math.max(0, (this.getWidth() - size.width) / 2),
-        Math.max(0, (this.getHeight() - size.height) / 2));
+        max(0, (this.getWidth() - size.width) / 2),
+        max(0, (this.getHeight() - size.height) / 2));
   }
 
   @Override
@@ -834,7 +1229,7 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       final Rectangle visibleRect,
       final int orientation,
       final int direction) {
-    return Math.max(CHECKER_SIZE, (orientation == SwingUtilities.VERTICAL
+    return max(CHECKER_SIZE, (orientation == SwingUtilities.VERTICAL
         ? visibleRect.height
         : visibleRect.width) - CHECKER_SIZE);
   }

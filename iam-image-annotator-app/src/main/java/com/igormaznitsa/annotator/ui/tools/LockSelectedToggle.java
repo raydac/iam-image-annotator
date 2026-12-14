@@ -3,7 +3,6 @@ package com.igormaznitsa.annotator.ui.tools;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
 import com.igormaznitsa.annotator.ui.api.EditorPanelContext;
 import com.igormaznitsa.annotator.ui.api.ImageViewToggle;
-
 import java.util.Locale;
 import java.util.Optional;
 
@@ -54,6 +53,9 @@ public final class LockSelectedToggle implements ImageViewToggle {
   @Override
   public void setSelected(final EditorPanelContext context, final boolean selected) {
     this.selectedEntry(context).ifPresent(entry -> {
+      if (entry.locked() == selected) {
+        return;
+      }
       context.session().recordUndoCheckpoint();
       context.session().document().setLocked(entry.key(), selected);
       if (selected) {

@@ -2,6 +2,7 @@ package com.igormaznitsa.annotator.ui.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
@@ -114,5 +115,176 @@ class AnnotationSelectionEditorTest {
 
     assertEquals(second.key(),
         AnnotationSelectionEditor.hitAnnotation(List.of(first, second), 0.5, 0.5).orElseThrow());
+  }
+
+  private static int findCornerNear(final List<NormPoint> corners, final double x, final double y) {
+    for (int i = 0; i < corners.size(); i++) {
+      if (Math.hypot(corners.get(i).x() - x, corners.get(i).y() - y) < 1e-6) {
+        return i;
+      }
+    }
+    throw new AssertionError("Corner not found");
+  }
+
+  @Test
+  void resizingPoseBoundingBoxPreservesKeypoints() {
+    final List<NormPoint> keypoints = List.of(
+        NormPoint.of(0.35, 0.35),
+        NormPoint.of(0.55, 0.65));
+    final AnnotationCoords start = AnnotationCoords.pose(0.2, 0.2, 0.5, 0.5, keypoints);
+
+    final AnnotationCoords resized = AnnotationSelectionEditor
+        .tryMoveVertex(AnnotationType.POSE2D, start, 0, 0.1, 0.15)
+        .orElseThrow();
+
+    assertEquals(0.1, resized.x(), 1e-9);
+    assertEquals(0.15, resized.y(), 1e-9);
+    assertEquals(0.6, resized.width(), 1e-9);
+    assertEquals(0.55, resized.height(), 1e-9);
+    assertEquals(keypoints, resized.points());
+  }
+
+  @Test
+  void movingRectangleCornerAcrossOppositeEdgeFlipsSmoothly() {
+    final AnnotationCoords start = AnnotationCoords.rectangle(0.2, 0.2, 0.3, 0.3);
+
+    final AnnotationCoords flipped = AnnotationSelectionEditor
+        .tryMoveVertex(AnnotationType.RECTANGLE, start, 0, 0.8, 0.7)
+        .orElseThrow();
+
+    assertEquals(0.5, flipped.x(), 1e-9);
+    assertEquals(0.5, flipped.y(), 1e-9);
+    assertEquals(0.3, flipped.width(), 1e-9);
+    assertEquals(0.2, flipped.height(), 1e-9);
+  }
+
+  @Test
+  void movingObbCornerAcrossAngleBranchCutPreservesDraggedCornerIndex() {
+    final AnnotationCoords start = AnnotationCoords.obb(List.of(
+        NormPoint.of(0.2, 0.45),
+        NormPoint.of(0.5, 0.2),
+        NormPoint.of(0.8, 0.5),
+        NormPoint.of(0.5, 0.8)));
+    final int leftCornerIndex = findCornerNear(start.corners(), 0.2, 0.45);
+
+    final AnnotationCoords moved = AnnotationSelectionEditor
+        .tryMoveVertex(AnnotationType.OBB, start, leftCornerIndex, 0.2, 0.55)
+        .orElseThrow();
+
+    assertEquals(0.2, moved.corners().get(leftCornerIndex).x(), 1e-9);
+    assertEquals(0.55, moved.corners().get(leftCornerIndex).y(), 1e-9);
+
+    final AnnotationSelectionEditor.NormalizedObb normalized =
+        AnnotationSelectionEditor.normalizeObbPreservingVertexIndex(moved, leftCornerIndex)
+            .orElseThrow();
+    final NormPoint tracked = normalized.coords().corners().get(normalized.mappedVertexIndex());
+    assertEquals(0.2, tracked.x(), 1e-9);
+    assertEquals(0.55, tracked.y(), 1e-9);
+  }
+
+  @Test
+  void movingObbCornerIntoConcavePositionReturnsEmptyInsteadOfThrowing() {
+    final AnnotationCoords start = AnnotationCoords.obb(List.of(
+        NormPoint.of(0.2, 0.2),
+        NormPoint.of(0.8, 0.2),
+        NormPoint.of(0.8, 0.8),
+        NormPoint.of(0.2, 0.8)));
+    final int topLeftIndex = findCornerNear(start.corners(), 0.2, 0.2);
+
+    assertTrue(AnnotationSelectionEditor
+        .tryMoveVertex(AnnotationType.OBB, start, topLeftIndex, 0.65, 0.65)
+        .isEmpty());
+  }
+
+  @Test
+  void hitHandleSelectsNearestVertexAndRespectsZoomLevel() {
+    final AnnotationEntry entry = new AnnotationEntry(
+        "poly",
+        AnnotationType.POLYGON,
+        "#00ff00",
+        AnnotationCoords.polygon(List.of(
+            NormPoint.of(0.500, 0.500),
+            NormPoint.of(0.510, 0.500),
+            NormPoint.of(0.505, 0.520))));
+
+    final AnnotationHandle nearest = AnnotationSelectionEditor
+        .hitHandle(entry, 0.509, 0.500, 1000, 1000, 1.0)
+        .orElseThrow();
+    final AnnotationHandle.Vertex vertex = assertInstanceOf(AnnotationHandle.Vertex.class, nearest);
+    assertEquals(1, vertex.index());
+
+    assertTrue(AnnotationSelectionEditor
+        .hitHandle(entry, 0.505, 0.500, 1000, 1000, 4.0)
+        .map(handle -> !(handle instanceof AnnotationHandle.Vertex))
+        .orElse(true));
+  }
+
+  @Test
+  void findVertexInsertionScalesToleranceWithZoom() {
+    final AnnotationEntry entry = new AnnotationEntry(
+        "poly",
+        AnnotationType.POLYGON,
+        "#00ff00",
+        AnnotationCoords.polygon(List.of(
+            NormPoint.of(0.2, 0.2),
+            NormPoint.of(0.8, 0.2),
+            NormPoint.of(0.8, 0.8),
+            NormPoint.of(0.2, 0.8))));
+
+    assertTrue(AnnotationSelectionEditor
+        .findVertexInsertion(entry, 0.5, 0.22, 1000, 1000, 0.25)
+        .isPresent());
+    assertTrue(AnnotationSelectionEditor
+        .findVertexInsertion(entry, 0.5, 0.22, 1000, 1000, 2.0)
+        .isEmpty());
+  }
+
+  @Test
+  void lockedAnnotationSkipsRotationHandle() {
+    final AnnotationEntry locked = new AnnotationEntry(
+        "box",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.3, 0.3, 0.4, 0.4),
+        true,
+        true);
+    final NormPoint rotPos = AnnotationSelectionEditor
+        .rotationHandlePosition(locked, 1000, 1000, Optional.empty(), 1.0)
+        .orElseThrow();
+
+    final Optional<AnnotationHandle> hit = AnnotationSelectionEditor
+        .hitHandle(locked, rotPos.x(), rotPos.y(), 1000, 1000, 1.0);
+    assertTrue(hit.isEmpty() || !(hit.get() instanceof AnnotationHandle.Rotate));
+  }
+
+  @Test
+  void rotatePoseClampsToUnitSquareWithoutCorruptingBounds() {
+    final AnnotationCoords start = AnnotationCoords.pose(
+        0.02, 0.02, 0.2, 0.2, List.of(NormPoint.of(0.12, 0.12)));
+
+    final ShapeTransformResult rotated = AnnotationSelectionEditor
+        .tryRotate(AnnotationType.POSE2D, start, Math.PI / 4.0, 1000, 1000)
+        .orElseThrow();
+
+    assertEquals(AnnotationType.POSE2D, rotated.type());
+    assertTrue(rotated.coords().x() >= 0.0 && rotated.coords().x() <= 1.0);
+    assertTrue(rotated.coords().y() >= 0.0 && rotated.coords().y() <= 1.0);
+    assertTrue(rotated.coords().width() > 0.0 && rotated.coords().height() > 0.0);
+    assertEquals(1, rotated.coords().points().size());
+  }
+
+  @Test
+  void rotationHandleFlipsDownwardWhenShapeTouchesTopEdge() {
+    final AnnotationEntry topEdgeBox = new AnnotationEntry(
+        "top",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.4, 0.0, 0.2, 0.02));
+    final NormPoint center = AnnotationSelectionEditor.centroid(topEdgeBox);
+    final NormPoint handle = AnnotationSelectionEditor
+        .rotationHandlePosition(topEdgeBox, 1000, 1000, Optional.empty(), 1.0)
+        .orElseThrow();
+
+    assertTrue(handle.y() > center.y());
   }
 }

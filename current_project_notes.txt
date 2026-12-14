@@ -1,4 +1,8 @@
 ## 1. Implementation Progress
+- 2026-12-14: Upgraded shape edge and handle visibility over saturated/colorful backgrounds: unselected shapes & pose keypoints now render with dual-layer high-contrast black/white casing (`AnnotationColors.contrastHaloColor`), selected shapes render with black outer casing + white core + dashed vivid green (unlocked) / amber (locked) accent, and vertex handles include black+white outer rings.
+- 2026-12-14: Hardened YOLO coordinate export across bounding, OBB, and segmentation exporters: finite/non-negative-zero checks and sub-precision (`1e-6`) degenerate guards in `YoloBoundingBox.Bounds`, `[0, 1]` clamping + upfront degenerate filtering in `ObbCorners.normalizeForYolo`/`ObbYoloImageExporter`, and finite/clamping/duplicate-vertex deduplication/collinear zero-area polygon rejection in `SegmentYoloImageExporter`.
+- 2026-12-14: Hardened YOLO train/val dataset preparation: prioritized high-training-value clusters (rare strata, multi-class co-occurrence, dense multi-object scenes, unique object scales & spatial zones) for train, enforced strict train majority per class and class×variant (never cutting rare 2-image strata in half or letting `topUpValidation` steal rare strata alphabetically), reordered coverage/majority repair ahead of top-up, replaced async `getScaledInstance` in `ImagePerceptualHash` with synchronous area-averaging + precomputed separable DCT, fixed `ExporterFileNames.uniqueFileName` suffixed/case-insensitive collision overwrites, and deduplicated candidate export paths.
+- 2026-12-14: Audited and fixed UX, canvas rendering, drawing tools, and shape point manipulation: zoom-aware screen-space handle/edge hit-testing & nearest-vertex selection, crisp screen-space handles/labels/OBB badges & sub-pixel `Path2D.Double` geometry, clipped checkerboard/grid rendering, viewport-anchored zoom + Ctrl+Wheel zoom + middle-button pan, lazy drag undo checkpoints & Esc mid-drag cancel, fixed POSE2D resize wiping keypoints / `Double.MIN_VALUE` in `rotatePose` / OBB corner index jumping & concave crash / rectangle flip jitter / unclamped checkerboard hit-testing / locked-shape delete protection / case-only rename / stale drafts on tool switch / tab-switch Magic Wand popup, added polygon close-snap & Backspace undo point & add-vertex edge preview, and optimized Magic Wand sample-grid caching, primitive flood-fill queues, collinear contour compression, and linear diameter search.
 - 2026-08-01: YOLO train/val split now perceptual-hashes each object crop into class variants: near-exact crop duplicates stay in the same split, stratification uses class×variant, and rare/singleton variants prefer train (never val-only when train can hold them).
 - 2026-08-01: Edit > Search all classes scans selected tree images/folders (same expansion as export), collects unique annotation class names case-insensitively, and shows a scrollable results dialog.
 - 2026-07-28: Root `README.md` rewritten with supported features, build (`mvn package`), and start (`exec:exec` / shaded JAR) instructions.
@@ -49,7 +53,7 @@
 - 2026-06-15: Exit-time unsaved changes prompt now shows changed files in a bounded scrollable list.
 
 ## 2. Architecture & Technical Discoveries
-- Java 21 Maven project; use `mvn22` for builds and tests.
+- Java 21 Maven project; use `mvn` for builds and tests.
 - Main app module is `iam-image-annotator-app`; Windows launcher is only included by the `publish` Maven profile.
 - PNG annotation persistence is handled through custom PNG chunks and JSON serialization.
 - JPEG/JPG files are input-only for editing; annotations are persisted by saving to the same stem with `.png`.
@@ -90,8 +94,9 @@
 - None currently.
 
 ## 7. Useful References
-- Run tests: `mvn22 test`
-- Start app with 4 GB heap through Maven: `mvn22 -pl iam-image-annotator-app compile exec:exec` (uses `${java.home}/bin/java`, same JDK as Maven)
+- Run tests: `mvn test`
+- Start app with 4 GB heap through Maven: `mvn -pl iam-image-annotator-app compile exec:exec` (uses `${java.home}/bin/java`, same JDK as Maven)
 
 ## 8. User Advice and Recommendations
+- Use `mvn` directly on this machine for builds and tests.
 - Keep project notes concise and update them during substantial development work.

@@ -1,8 +1,10 @@
 package com.igormaznitsa.annotator.ui.dialog;
 
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.ClassNames;
 import com.igormaznitsa.annotator.api.service.EditorSession;
 import com.igormaznitsa.annotator.ui.api.EditorPanelContext;
+import com.igormaznitsa.annotator.ui.editor.ImageCanvas;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -35,18 +37,21 @@ public final class LayerOrderDialog extends JDialog {
   private final EditorSession session;
   private final DefaultListModel<AnnotationEntry> model = new DefaultListModel<>();
   private final JList<AnnotationEntry> list = new JList<>(this.model);
+  private final JButton upButton = new JButton("Up");
+  private final JButton downButton = new JButton("Down");
+  private final JButton renameButton = new JButton("Rename");
 
   public LayerOrderDialog(final Frame owner, final EditorPanelContext context) {
     super(owner, "Annotation layers", true);
     this.context = context;
     this.session = context.session();
     this.setLayout(new BorderLayout(8, 8));
-    this.reload();
     this.list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
     this.list.setCellRenderer(new LayerCellRenderer());
     this.list.addListSelectionListener(event -> {
       if (!event.getValueIsAdjusting()) {
         this.selectFocusedLayerOnCanvas();
+        this.updateButtonStates();
       }
     });
     this.list.addMouseListener(new MouseAdapter() {
@@ -57,29 +62,39 @@ public final class LayerOrderDialog extends JDialog {
     });
     this.add(new JScrollPane(this.list), BorderLayout.CENTER);
     this.add(this.buildButtons(), BorderLayout.SOUTH);
+    this.reload();
+    this.updateButtonStates();
     this.setSize(420, 360);
     this.setLocationRelativeTo(owner);
   }
 
   public static void showFor(final Frame owner, final EditorPanelContext context) {
     new LayerOrderDialog(DialogParents.frameOf(owner), context).setVisible(true);
+    if (context instanceof ImageCanvas canvas) {
+      canvas.requestFocusInWindow();
+    }
   }
 
   private JPanel buildButtons() {
     final JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-    final JButton up = new JButton("Up");
-    final JButton down = new JButton("Down");
-    final JButton rename = new JButton("Rename");
-    panel.add(up);
-    panel.add(down);
-    panel.add(rename);
+    panel.add(this.upButton);
+    panel.add(this.downButton);
+    panel.add(this.renameButton);
     final JButton close = new JButton("Close");
     panel.add(close);
-    up.addActionListener(event -> this.moveSelected(-1));
-    down.addActionListener(event -> this.moveSelected(1));
-    rename.addActionListener(event -> this.renameSelected());
+    this.upButton.addActionListener(event -> this.moveSelected(-1));
+    this.downButton.addActionListener(event -> this.moveSelected(1));
+    this.renameButton.addActionListener(event -> this.renameSelected());
     close.addActionListener(event -> this.dispose());
     return panel;
+  }
+
+  private void updateButtonStates() {
+    final int selectedIndex = this.list.getSelectedIndex();
+    final AnnotationEntry entry = this.list.getSelectedValue();
+    this.upButton.setEnabled(selectedIndex > 0);
+    this.downButton.setEnabled(selectedIndex >= 0 && selectedIndex < this.model.size() - 1);
+    this.renameButton.setEnabled(entry != null && !entry.locked());
   }
 
   private void reload() {
@@ -91,6 +106,7 @@ public final class LayerOrderDialog extends JDialog {
         this.list.setSelectedIndex(this.model.size() - 1);
       }
     }
+    this.updateButtonStates();
   }
 
   private String selectedKey() {
@@ -137,8 +153,15 @@ public final class LayerOrderDialog extends JDialog {
   }
 
   private void moveSelected(final int direction) {
+    final int index = this.list.getSelectedIndex();
     final String key = this.selectedKey();
-    if (key == null) {
+    if (key == null || index < 0) {
+      return;
+    }
+    if (direction < 0 && index == 0) {
+      return;
+    }
+    if (direction > 0 && index >= this.model.size() - 1) {
       return;
     }
     this.session.recordUndoCheckpoint();
@@ -157,6 +180,14 @@ public final class LayerOrderDialog extends JDialog {
     if (entry == null) {
       return;
     }
+    if (entry.locked()) {
+      JOptionPane.showMessageDialog(
+          DialogParents.frameOrSelf(this),
+          "Annotation is locked: " + entry.id(),
+          "Rename",
+          JOptionPane.WARNING_MESSAGE);
+      return;
+    }
     final String newName = JOptionPane.showInputDialog(
         DialogParents.frameOrSelf(this),
         "New class label:",
@@ -165,13 +196,20 @@ public final class LayerOrderDialog extends JDialog {
       return;
     }
     try {
+      final String normalized = ClassNames.normalize(newName.strip());
+      if (normalized.equals(entry.id())) {
+        return;
+      }
       this.session.recordUndoCheckpoint();
-      this.session.document().rename(entry.key(), newName.trim());
+      this.session.document().rename(entry.key(), normalized);
+      this.session.rememberClassId(normalized);
       this.context.markDirty();
       this.context.repaintCanvas();
       this.reload();
     } catch (final IllegalArgumentException | IllegalStateException exception) {
-      JOptionPane.showMessageDialog(DialogParents.frameOrSelf(this), exception.getMessage(),
+      JOptionPane.showMessageDialog(
+          DialogParents.frameOrSelf(this),
+          exception.getMessage(),
           "Rename",
           JOptionPane.ERROR_MESSAGE);
     }

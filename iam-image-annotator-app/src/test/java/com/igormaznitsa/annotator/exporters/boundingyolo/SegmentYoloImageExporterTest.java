@@ -172,6 +172,39 @@ class SegmentYoloImageExporterTest {
             }));
   }
 
+  @Test
+  void skipsCollinearZeroAreaPolygonAndDeduplicatesRepeatedVertices() throws IOException {
+    final Path image = this.writePlainImage("poly-clean.png");
+    final Path dataset = this.tempDir.resolve("dataset-clean");
+    final EditorSession session = EditorSession.fromImage(image, this.solidImage());
+    session.document().add(new AnnotationEntry(
+        "collinear",
+        AnnotationType.POLYGON,
+        "#FF0000",
+        AnnotationCoords.polygon(List.of(
+            NormPoint.of(0.1, 0.1),
+            NormPoint.of(0.5, 0.5),
+            NormPoint.of(0.9, 0.9)))));
+    session.document().add(new AnnotationEntry(
+        "valid_with_dups",
+        AnnotationType.POLYGON,
+        "#00FF00",
+        AnnotationCoords.polygon(List.of(
+            NormPoint.of(-0.0, 0.2),
+            NormPoint.of(0.4, 0.2),
+            NormPoint.of(0.4, 0.2),
+            NormPoint.of(0.4, 0.6),
+            NormPoint.of(0.0, 0.2)))));
+
+    new SegmentYoloImageExporter(0, ignored -> true, path -> Optional.of(session))
+        .exportImages(List.of(image), dataset, ignored -> {
+        });
+
+    assertEquals(
+        List.of("0 0.000000 0.200000 0.400000 0.200000 0.400000 0.600000"),
+        Files.readAllLines(dataset.resolve("labels").resolve("train").resolve("poly-clean.txt")));
+  }
+
   private Path writePlainImage(final String fileName) throws IOException {
     final Path image = this.tempDir.resolve(fileName);
     ImageIO.write(this.solidImage(), "png", image.toFile());

@@ -9,11 +9,13 @@ import com.igormaznitsa.annotator.ui.editor.EditorDraft;
 import com.igormaznitsa.annotator.ui.editor.Geometry;
 import com.igormaznitsa.annotator.ui.editor.ImageCanvas;
 import com.igormaznitsa.annotator.ui.editor.MouseToolAdapter;
-
-import java.awt.Point;
+import java.awt.Cursor;
 import java.awt.event.MouseEvent;
+import javax.swing.SwingUtilities;
 
 public final class RectangleTool extends AbstractMouseEditTool {
+
+  private static final double MIN_RECT_IMAGE_PX = 2.0;
 
   private NormPoint start;
 
@@ -30,6 +32,11 @@ public final class RectangleTool extends AbstractMouseEditTool {
   @Override
   public String iconFileName() {
     return "shape_square.png";
+  }
+
+  @Override
+  protected Cursor defaultCursor() {
+    return Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR);
   }
 
   @Override
@@ -53,38 +60,36 @@ public final class RectangleTool extends AbstractMouseEditTool {
     return new MouseToolAdapter() {
       @Override
       public void mousePressed(final EditorPanelContext context, final MouseEvent event) {
-        final Point point = this.imagePoint(context, event);
-        final int w = context.image().getWidth();
-        final int h = context.image().getHeight();
-        RectangleTool.this.start = Geometry.normalize(w, h, point.x, point.y);
+        if (event.getButton() != MouseEvent.BUTTON1) {
+          return;
+        }
+        RectangleTool.this.start = context.normPointFromScreen(event.getPoint());
       }
 
       @Override
       public void mouseDragged(final EditorPanelContext context, final MouseEvent event) {
-        if (RectangleTool.this.start == null || !(context instanceof ImageCanvas canvas)) {
+        if (RectangleTool.this.start == null
+            || !SwingUtilities.isLeftMouseButton(event)
+            || !(context instanceof ImageCanvas canvas)) {
           return;
         }
-        final Point point = this.imagePoint(context, event);
-        final int w = context.image().getWidth();
-        final int h = context.image().getHeight();
-        final NormPoint end = Geometry.normalize(w, h, point.x, point.y);
+        final NormPoint end = context.normPointFromScreen(event.getPoint());
         canvas.setDraft(new EditorDraft.Rectangle(RectangleTool.this.start, end));
       }
 
       @Override
       public void mouseReleased(final EditorPanelContext context, final MouseEvent event) {
-        if (RectangleTool.this.start == null) {
+        if (event.getButton() != MouseEvent.BUTTON1 || RectangleTool.this.start == null) {
           return;
         }
-        final Point point = this.imagePoint(context, event);
-        final int w = context.image().getWidth();
-        final int h = context.image().getHeight();
-        final NormPoint end = Geometry.normalize(w, h, point.x, point.y);
+        final NormPoint end = context.normPointFromScreen(event.getPoint());
         final NormPoint[] bounds = Geometry.rectangleFromDrag(RectangleTool.this.start, end);
         final double width = bounds[1].x() - bounds[0].x();
         final double height = bounds[1].y() - bounds[0].y();
         RectangleTool.this.start = null;
-        if (width < 0.005 || height < 0.005) {
+        final double widthPx = width * context.image().getWidth();
+        final double heightPx = height * context.image().getHeight();
+        if (widthPx < MIN_RECT_IMAGE_PX || heightPx < MIN_RECT_IMAGE_PX) {
           if (context instanceof ImageCanvas canvas) {
             canvas.clearDraft();
           }
