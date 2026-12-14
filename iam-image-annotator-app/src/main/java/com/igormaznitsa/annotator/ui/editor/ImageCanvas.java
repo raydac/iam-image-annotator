@@ -9,6 +9,7 @@ import static java.lang.Math.round;
 import static java.util.Objects.requireNonNull;
 
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.AnnotationGroup;
 import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.api.model.ClassNames;
 import com.igormaznitsa.annotator.api.model.NormPoint;
@@ -85,6 +86,13 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   private static final Color CLASS_LABEL_BACKGROUND = new Color(0, 0, 0, 175);
   private static final Color CLASS_LABEL_FOREGROUND = Color.WHITE;
   private static final Color BADGE_BACKGROUND = new Color(0, 0, 0, 170);
+  private static final Color GROUP_LINK_COLOR = new Color(0, 225, 255);
+  private static final Color GROUP_HUB_FILL = new Color(0, 195, 235);
+  private static final Color GROUP_HUB_HOVER_FILL = new Color(255, 200, 60);
+  private static final Color GROUP_DRAFT_COLOR = new Color(255, 220, 0);
+  private static final double GROUP_HUB_RADIUS_SCREEN_PX = 8.0;
+  private static final double GROUP_HUB_HOVER_RADIUS_SCREEN_PX = 10.0;
+  private static final double GROUP_MEMBER_DOT_RADIUS_SCREEN_PX = 4.0;
 
   private static final int MENU_SHORTCUT_MASK =
       Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
@@ -97,6 +105,7 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   private EditImageTool activeEditTool;
   private EditorDraft draft;
   private AnnotationHandle hoveredHandle;
+  private String hoveredGroupKey;
   private NormPoint addVertexPreview;
   private Double rotationArmAngleRad;
   private double zoom = 1.0;
@@ -155,6 +164,18 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
 
   public void clearHoveredHandle() {
     this.setHoveredHandle(null);
+  }
+
+  public void setHoveredGroupKey(final String groupKey) {
+    if (Objects.equals(this.hoveredGroupKey, groupKey)) {
+      return;
+    }
+    this.hoveredGroupKey = groupKey;
+    this.repaint();
+  }
+
+  public void clearHoveredGroupKey() {
+    this.setHoveredGroupKey(null);
   }
 
   public boolean hasDraft() {
@@ -218,6 +239,11 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   public void resetZoom() {
     final Point anchor = this.viewportCenterInCanvas();
     this.applyZoom(1.0, anchor);
+  }
+
+  public void setZoom(final double targetZoom) {
+    final Point anchor = this.viewportCenterInCanvas();
+    this.applyZoom(clamp(targetZoom, MIN_ZOOM, MAX_ZOOM), anchor);
   }
 
   public void adjustZoomAt(final double factor, final Point canvasAnchor) {
@@ -437,19 +463,27 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       if (this.gridVisible) {
         this.paintGrid(imageG2);
       }
+      final Optional<AnnotationEntry> selectedEntry = this.session.selectedAnnotation()
+          .flatMap(this.session.document()::findByKey)
+          .filter(AnnotationEntry::visible);
       for (final AnnotationEntry entry : this.session.document().entries()) {
-        final boolean selected = this.session.selectedAnnotation()
-            .map(entry.key()::equals)
-            .orElse(false);
         this.overlayRenderer.paintAnnotation(
             imageG2,
             imageWidth,
             imageHeight,
             entry,
             true,
-            selected,
+            false,
             this.zoom);
       }
+      selectedEntry.ifPresent(entry -> this.overlayRenderer.paintAnnotation(
+          imageG2,
+          imageWidth,
+          imageHeight,
+          entry,
+          false,
+          true,
+          this.zoom));
       if (this.draft != null) {
         this.paintDraft(imageG2, imageWidth, imageHeight);
       }
@@ -464,6 +498,10 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       overlayG2.setRenderingHint(
           RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
       this.paintImageBorder(overlayG2, imageOrigin);
+      this.paintGroupsOverlay(overlayG2, imageOrigin, imageWidth, imageHeight);
+      if (this.draft instanceof EditorDraft.GroupSelection selection) {
+        this.paintGroupSelectionDraft(overlayG2, imageOrigin, imageWidth, imageHeight, selection);
+      }
       if (this.classNamesVisible) {
         this.paintClassNames(overlayG2, imageOrigin, imageWidth, imageHeight);
       }
@@ -769,7 +807,181 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
           imageWidth,
           imageHeight,
           pending);
+      case EditorDraft.GroupSelection selection -> this.paintGroupSelectionHighlight(
+          graphics,
+          imageWidth,
+          imageHeight,
+          selection);
     }
+  }
+
+  private void paintGroupSelectionHighlight(
+      final Graphics2D graphics,
+      final int imageWidth,
+      final int imageHeight,
+      final EditorDraft.GroupSelection selection) {
+    for (final String key : selection.memberKeys()) {
+      this.session.document().findByKey(key)
+          .filter(AnnotationEntry::visible)
+          .ifPresent(entry -> this.overlayRenderer.paintAnnotation(
+              graphics, imageWidth, imageHeight, entry, false, true, this.zoom));
+    }
+  }
+
+  private void paintGroupsOverlay(
+      final Graphics2D graphics,
+      final Point origin,
+      final int imageWidth,
+      final int imageHeight) {
+    for (final AnnotationGroup group : this.session.document().groups()) {
+      final List<AnnotationEntry> visibleMembers =
+          AnnotationSelectionEditor.visibleGroupMembers(this.session.document(),
+              group.memberKeys());
+      final Optional<NormPoint> center =
+          AnnotationSelectionEditor.groupGeometricCenter(this.session.document(),
+              group.memberKeys());
+      if (center.isEmpty()) {
+        continue;
+      }
+      final boolean hovered = group.key().equals(this.hoveredGroupKey);
+      this.paintGroupLinksAndHub(
+          graphics,
+          origin,
+          imageWidth,
+          imageHeight,
+          visibleMembers,
+          center.get(),
+          GROUP_LINK_COLOR,
+          hovered ? GROUP_HUB_HOVER_FILL : GROUP_HUB_FILL,
+          hovered ? GROUP_HUB_HOVER_RADIUS_SCREEN_PX : GROUP_HUB_RADIUS_SCREEN_PX,
+          group.id());
+    }
+  }
+
+  private void paintGroupSelectionDraft(
+      final Graphics2D graphics,
+      final Point origin,
+      final int imageWidth,
+      final int imageHeight,
+      final EditorDraft.GroupSelection selection) {
+    final List<AnnotationEntry> visibleMembers =
+        AnnotationSelectionEditor.visibleGroupMembers(this.session.document(),
+            selection.memberKeys());
+    if (visibleMembers.isEmpty()) {
+      return;
+    }
+    if (visibleMembers.size() == 1) {
+      final NormPoint pt = AnnotationSelectionEditor.centroid(visibleMembers.getFirst());
+      this.paintMemberCenterDot(
+          graphics,
+          this.screenX(origin, pt.x(), imageWidth),
+          this.screenY(origin, pt.y(), imageHeight),
+          GROUP_DRAFT_COLOR);
+      return;
+    }
+    AnnotationSelectionEditor.groupGeometricCenter(this.session.document(), selection.memberKeys())
+        .ifPresent(center -> {
+          final String label = visibleMembers.getFirst().id()
+              + " (" + visibleMembers.size() + " — Enter)";
+          this.paintGroupLinksAndHub(
+              graphics,
+              origin,
+              imageWidth,
+              imageHeight,
+              visibleMembers,
+              center,
+              GROUP_DRAFT_COLOR,
+              GROUP_DRAFT_COLOR,
+              GROUP_HUB_RADIUS_SCREEN_PX,
+              label);
+        });
+  }
+
+  private void paintGroupLinksAndHub(
+      final Graphics2D graphics,
+      final Point origin,
+      final int imageWidth,
+      final int imageHeight,
+      final List<AnnotationEntry> members,
+      final NormPoint groupCenter,
+      final Color lineColor,
+      final Color hubFill,
+      final double hubRadius,
+      final String label) {
+    final double gx = this.screenX(origin, groupCenter.x(), imageWidth);
+    final double gy = this.screenY(origin, groupCenter.y(), imageHeight);
+
+    graphics.setComposite(AlphaComposite.SrcOver);
+    for (final AnnotationEntry member : members) {
+      final NormPoint mc = AnnotationSelectionEditor.centroid(member);
+      final double mx = this.screenX(origin, mc.x(), imageWidth);
+      final double my = this.screenY(origin, mc.y(), imageHeight);
+
+      graphics.setStroke(new BasicStroke(4.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      graphics.setColor(Color.BLACK);
+      graphics.draw(new Line2D.Double(mx, my, gx, gy));
+
+      graphics.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      graphics.setColor(lineColor);
+      graphics.draw(new Line2D.Double(mx, my, gx, gy));
+
+      this.paintMemberCenterDot(graphics, mx, my, lineColor);
+    }
+
+    graphics.setColor(Color.BLACK);
+    graphics.fill(new Ellipse2D.Double(
+        gx - hubRadius - 2.2, gy - hubRadius - 2.2,
+        (hubRadius + 2.2) * 2.0, (hubRadius + 2.2) * 2.0));
+    graphics.setColor(Color.WHITE);
+    graphics.fill(new Ellipse2D.Double(
+        gx - hubRadius - 0.9, gy - hubRadius - 0.9,
+        (hubRadius + 0.9) * 2.0, (hubRadius + 0.9) * 2.0));
+    graphics.setColor(hubFill);
+    graphics.fill(new Ellipse2D.Double(
+        gx - hubRadius + 0.5, gy - hubRadius + 0.5,
+        (hubRadius - 0.5) * 2.0, (hubRadius - 0.5) * 2.0));
+
+    this.paintGroupLabelPill(graphics, origin, gx, gy + hubRadius + 5.0, label);
+  }
+
+  private void paintMemberCenterDot(
+      final Graphics2D graphics,
+      final double mx,
+      final double my,
+      final Color fill) {
+    final double r = GROUP_MEMBER_DOT_RADIUS_SCREEN_PX;
+    graphics.setColor(Color.BLACK);
+    graphics.fill(
+        new Ellipse2D.Double(mx - r - 1.2, my - r - 1.2, (r + 1.2) * 2.0, (r + 1.2) * 2.0));
+    graphics.setColor(fill);
+    graphics.fill(new Ellipse2D.Double(mx - r, my - r, r * 2.0, r * 2.0));
+  }
+
+  private void paintGroupLabelPill(
+      final Graphics2D graphics,
+      final Point origin,
+      final double centerX,
+      final double topY,
+      final String text) {
+    graphics.setFont(graphics.getFont().deriveFont(Font.BOLD, 11.5f));
+    final FontMetrics metrics = graphics.getFontMetrics();
+    final double padX = 6.0;
+    final double padY = 2.5;
+    final double width = metrics.stringWidth(text) + padX * 2.0;
+    final double height = metrics.getAscent() + metrics.getDescent() + padY * 2.0;
+    final Dimension displaySize = this.imageDisplaySize();
+    double x = centerX - width / 2.0;
+    if (width <= displaySize.width) {
+      x = clamp(x, origin.x, origin.x + displaySize.width - width);
+    }
+    double y = topY;
+    if (y + height > origin.y + displaySize.height) {
+      y = max(origin.y, topY - height - GROUP_HUB_RADIUS_SCREEN_PX * 2.0 - 10.0);
+    }
+    graphics.setColor(CLASS_LABEL_BACKGROUND);
+    graphics.fill(new RoundRectangle2D.Double(x, y, width, height, 8.0, 8.0));
+    graphics.setColor(CLASS_LABEL_FOREGROUND);
+    graphics.drawString(text, (float) (x + padX), (float) (y + padY + metrics.getAscent()));
   }
 
   private void paintPendingShape(
@@ -1000,6 +1212,7 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       @Override
       public void mouseExited(final MouseEvent event) {
         ImageCanvas.this.clearHoveredHandle();
+        ImageCanvas.this.clearHoveredGroupKey();
         if (ImageCanvas.this.addVertexPreview != null) {
           ImageCanvas.this.addVertexPreview = null;
           ImageCanvas.this.repaint();

@@ -2,12 +2,14 @@ package com.igormaznitsa.annotator.ui.tools;
 
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.AnnotationGroup;
 import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.ui.api.EditorPanelContext;
 import com.igormaznitsa.annotator.ui.editor.AnnotationHandle;
 import com.igormaznitsa.annotator.ui.editor.AnnotationSelectionEditor;
 import com.igormaznitsa.annotator.ui.editor.Geometry;
+import com.igormaznitsa.annotator.ui.editor.GroupEditFlow;
 import com.igormaznitsa.annotator.ui.editor.ImageCanvas;
 import com.igormaznitsa.annotator.ui.editor.MouseToolAdapter;
 import com.igormaznitsa.annotator.ui.editor.ShapeEditFlow;
@@ -58,6 +60,7 @@ public final class SelectTool extends AbstractMouseEditTool {
     this.resetDrag(context);
     if (context instanceof ImageCanvas canvas) {
       canvas.setAddVertexPending(false);
+      canvas.clearHoveredGroupKey();
     }
     super.deactivate(context);
   }
@@ -137,19 +140,28 @@ public final class SelectTool extends AbstractMouseEditTool {
     final NormPoint dragNorm = context.normPointFromScreen(event.getPoint());
     final int width = context.image().getWidth();
     final int height = context.image().getHeight();
+    final double zoom = context.zoom();
     this.resetDrag(context);
 
-    final Optional<AnnotationEntry> selected = context.selectedAnnotation()
-        .flatMap(context.session().document()::findByKey)
-        .filter(AnnotationEntry::visible);
+    final Optional<AnnotationGroup> hitGroup = AnnotationSelectionEditor.hitGroupCenter(
+        context.session().document(), hitNorm.x(), hitNorm.y(), width, height, zoom);
+    if (hitGroup.isPresent()) {
+      final AnnotationGroup group = hitGroup.get();
+      context.updateStatus(
+          "Group \"" + group.id() + "\" (" + group.memberKeys().size()
+              + " shapes) — double-click center circle to edit or ungroup");
+      return;
+    }
+
+    final Optional<AnnotationEntry> selected = this.selectedVisibleEntry(context);
     if (selected.isPresent()) {
       final AnnotationEntry current = selected.get();
-      final Optional<AnnotationHandle> handle = AnnotationSelectionEditor.hitHandle(
-          current, hitNorm.x(), hitNorm.y(), width, height, context.zoom());
-      if (handle.isPresent()) {
+      final Optional<AnnotationHandle> controlHandle = AnnotationSelectionEditor.hitControlHandle(
+          current, hitNorm.x(), hitNorm.y(), width, height, zoom);
+      if (controlHandle.isPresent()) {
         if (current.locked()) {
-          final Optional<String> otherHit =
-              this.hitDifferentAnnotation(context, current.key(), hitNorm);
+          final Optional<String> otherHit = this.hitDifferentAnnotation(
+              context, current.key(), hitNorm, width, height, zoom);
           if (otherHit.isPresent()) {
             this.selectAndBeginBodyDrag(context, otherHit.get(), dragNorm, width, height);
             return;
@@ -159,35 +171,76 @@ public final class SelectTool extends AbstractMouseEditTool {
           return;
         }
         final NormPoint startPoint =
-            handle.get() instanceof AnnotationHandle.Rotate ? hitNorm : dragNorm;
+            controlHandle.get() instanceof AnnotationHandle.Rotate ? hitNorm : dragNorm;
         this.beginDrag(
-            context, handle.get(), current, startPoint.x(), startPoint.y(), width, height);
+            context, controlHandle.get(), current, startPoint.x(), startPoint.y(), width, height);
         context.repaintCanvas();
         return;
       }
     }
 
-    final Optional<String> hit = AnnotationSelectionEditor.hitAnnotation(
-        context.session().document().entries(),
-        hitNorm.x(),
-        hitNorm.y());
+    final Optional<AnnotationEntry> hit =
+        this.resolveBodyHit(context, selected, hitNorm, width, height, zoom);
     if (hit.isPresent()) {
-      this.selectAndBeginBodyDrag(context, hit.get(), dragNorm, width, height);
+      this.selectAndBeginBodyDrag(context, hit.get().key(), dragNorm, width, height);
     } else {
       context.clearSelection();
       context.repaintCanvas();
     }
   }
 
+  private Optional<AnnotationEntry> selectedVisibleEntry(final EditorPanelContext context) {
+    return context.selectedAnnotation()
+        .flatMap(context.session().document()::findByKey)
+        .filter(AnnotationEntry::visible);
+  }
+
+  private Optional<AnnotationEntry> resolveBodyHit(
+      final EditorPanelContext context,
+      final Optional<AnnotationEntry> selected,
+      final NormPoint norm,
+      final int width,
+      final int height,
+      final double zoom) {
+    final List<AnnotationEntry> hits = AnnotationSelectionEditor.hitAnnotations(
+        context.session().document().entries(),
+        norm.x(),
+        norm.y(),
+        width,
+        height,
+        zoom);
+    if (hits.isEmpty()) {
+      return Optional.empty();
+    }
+    final AnnotationEntry closest = hits.getFirst();
+    if (selected.isPresent()) {
+      final AnnotationEntry current = selected.get();
+      final boolean currentTiedWithClosest = hits.stream()
+          .anyMatch(entry -> entry.key().equals(current.key()))
+          && AnnotationSelectionEditor.areEquallyClose(
+          current, closest, norm.x(), norm.y(), width, height, zoom);
+      if (currentTiedWithClosest) {
+        return Optional.of(current);
+      }
+    }
+    return Optional.of(closest);
+  }
+
   private Optional<String> hitDifferentAnnotation(
       final EditorPanelContext context,
       final String excludedKey,
-      final NormPoint norm) {
-    return AnnotationSelectionEditor.hitAnnotation(
-            context.session().document().entries(),
-            norm.x(),
-            norm.y())
-        .filter(key -> !key.equals(excludedKey));
+      final NormPoint norm,
+      final int width,
+      final int height,
+      final double zoom) {
+    return AnnotationSelectionEditor.hitAnnotationExcluding(
+        context.session().document().entries(),
+        excludedKey,
+        norm.x(),
+        norm.y(),
+        width,
+        height,
+        zoom);
   }
 
   private void selectAndBeginBodyDrag(
@@ -196,10 +249,15 @@ public final class SelectTool extends AbstractMouseEditTool {
       final NormPoint norm,
       final int width,
       final int height) {
-    context.selectAnnotation(key);
+    final boolean alreadySelected = context.selectedAnnotation().filter(key::equals).isPresent();
+    if (!alreadySelected) {
+      context.selectAnnotation(key);
+    }
     context.session().document().findByKey(key).ifPresent(entry -> {
       if (entry.locked()) {
-        context.updateStatus("Selected locked annotation: " + entry.id());
+        context.updateStatus(
+            (alreadySelected ? "Annotation is locked: " : "Selected locked annotation: ")
+                + entry.id());
         return;
       }
       this.beginDrag(
@@ -296,9 +354,13 @@ public final class SelectTool extends AbstractMouseEditTool {
     final NormPoint norm = context.unclampedNormPointFromScreen(event.getPoint());
     final int width = context.image().getWidth();
     final int height = context.image().getHeight();
-    context.selectedAnnotation()
-        .flatMap(context.session().document()::findByKey)
-        .filter(AnnotationEntry::visible)
+    final Optional<AnnotationGroup> hitGroup = AnnotationSelectionEditor.hitGroupCenter(
+        context.session().document(), norm.x(), norm.y(), width, height, context.zoom());
+    if (hitGroup.isPresent()) {
+      GroupEditFlow.editGroup(context, hitGroup.get());
+      return;
+    }
+    this.selectedVisibleEntry(context)
         .ifPresent(entry -> {
           final Optional<AnnotationHandle> handle = AnnotationSelectionEditor.hitHandle(
               entry, norm.x(), norm.y(), width, height, context.zoom());
@@ -320,32 +382,45 @@ public final class SelectTool extends AbstractMouseEditTool {
     final NormPoint norm = context.unclampedNormPointFromScreen(event.getPoint());
     final int width = context.image().getWidth();
     final int height = context.image().getHeight();
+    final double zoom = context.zoom();
 
-    final Optional<AnnotationEntry> selected = context.selectedAnnotation()
-        .flatMap(context.session().document()::findByKey)
-        .filter(AnnotationEntry::visible);
+    final Optional<AnnotationGroup> hitGroup = AnnotationSelectionEditor.hitGroupCenter(
+        context.session().document(), norm.x(), norm.y(), width, height, zoom);
+    if (hitGroup.isPresent()) {
+      canvas.clearHoveredHandle();
+      canvas.setHoveredGroupKey(hitGroup.get().key());
+      canvas.setTransientCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+      return;
+    }
+    canvas.clearHoveredGroupKey();
+
+    final Optional<AnnotationEntry> selected = this.selectedVisibleEntry(context);
     if (selected.isPresent()) {
       final AnnotationEntry current = selected.get();
-      final Optional<AnnotationHandle> handle = AnnotationSelectionEditor.hitHandle(
-          current, norm.x(), norm.y(), width, height, context.zoom());
-      if (handle.isPresent()) {
+      final Optional<AnnotationHandle> controlHandle = AnnotationSelectionEditor.hitControlHandle(
+          current, norm.x(), norm.y(), width, height, zoom);
+      if (controlHandle.isPresent()) {
         if (current.locked()) {
           canvas.clearHoveredHandle();
-          canvas.setTransientCursor(Cursor.getDefaultCursor());
+          final boolean otherUnlocked = this.hitDifferentAnnotation(
+                  context, current.key(), norm, width, height, zoom)
+              .flatMap(context.session().document()::findByKey)
+              .filter(entry -> !entry.locked())
+              .isPresent();
+          canvas.setTransientCursor(otherUnlocked
+              ? Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
+              : Cursor.getDefaultCursor());
           return;
         }
-        canvas.setHoveredHandle(handle.get());
-        canvas.setTransientCursor(this.cursorForHandle(handle.get()));
+        canvas.setHoveredHandle(controlHandle.get());
+        canvas.setTransientCursor(this.cursorForHandle(controlHandle.get()));
         return;
       }
     }
 
     canvas.clearHoveredHandle();
-    final Optional<AnnotationEntry> bodyHit = AnnotationSelectionEditor.hitAnnotation(
-            context.session().document().entries(),
-            norm.x(),
-            norm.y())
-        .flatMap(context.session().document()::findByKey);
+    final Optional<AnnotationEntry> bodyHit =
+        this.resolveBodyHit(context, selected, norm, width, height, zoom);
     if (bodyHit.isPresent() && !bodyHit.get().locked()) {
       canvas.setTransientCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
     } else {

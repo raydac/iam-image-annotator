@@ -17,6 +17,7 @@ class IconServiceTest {
       "shape_square.png",
       "box_resize.png",
       "draw_polygon.png",
+      "group_link.png",
       "layer_arrange.png",
       "chart_curve_add.png",
       "folder_explorer.png",

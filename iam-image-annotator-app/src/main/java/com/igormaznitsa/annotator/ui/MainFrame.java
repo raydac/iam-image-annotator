@@ -27,6 +27,7 @@ import com.igormaznitsa.annotator.ui.operations.RefreshTreeOperation;
 import com.igormaznitsa.annotator.ui.tools.AddVertexAction;
 import com.igormaznitsa.annotator.ui.tools.ClassNameToggle;
 import com.igormaznitsa.annotator.ui.tools.GridToggle;
+import com.igormaznitsa.annotator.ui.tools.GroupLinkTool;
 import com.igormaznitsa.annotator.ui.tools.LockSelectedToggle;
 import com.igormaznitsa.annotator.ui.tools.MagicWandTool;
 import com.igormaznitsa.annotator.ui.tools.MaskColorTool;
@@ -91,6 +92,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
 
   private static final String APP_TITLE = "IAM Image Annotator";
   private static final String VERSION = "1.0-SNAPSHOT";
+  private static final String AUTHOR = "Igor Maznitsa";
   private static final int UNSAVED_FILES_VISIBLE_ROWS = 10;
   private static final int UNSAVED_FILES_VISIBLE_COLUMNS = 44;
 
@@ -148,6 +150,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
                 new RectangleTool(),
                 new PolygonTool(),
                 new ObboxTool(),
+                new GroupLinkTool(),
                 new MaskColorTool(),
                 new MagicWandTool()),
             this.shapeToggles,
@@ -285,17 +288,8 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     return edit;
   }
 
-  private JMenu buildHelpMenu() {
-    final JMenu help = new JMenu("Help");
-    final JMenuItem about = new JMenuItem("About");
-    about.addActionListener(event -> JOptionPane.showMessageDialog(
-        this,
-        APP_TITLE + "\nVersion " + VERSION + "\nAuthor: Igor Maznitsa",
-        "About",
-        JOptionPane.INFORMATION_MESSAGE,
-        this.icons.icon("appicon32x32.png")));
-    help.add(about);
-    return help;
+  public static String appTitle() {
+    return APP_TITLE;
   }
 
   private JPanel buildContent() {
@@ -318,18 +312,8 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     return root;
   }
 
-  private void wireEvents() {
-    this.registerExitConfirmation();
-    this.registerGlobalEditorShortcuts();
-    this.workspace.setChangeListener(ignored -> this.onEditorStateChanged());
-    this.editorTabs.setStateChangeListener(this::updateMenuItems);
-    this.editorTabs.setRevealInTreeListener(this.fileTree::reveal);
-    this.editorTabs.setSessionClosedListener(this.workspace::close);
-    this.fileTree.setFileOpenListener(this::openPath);
-    this.fileTree.addSelectionListener(event -> {
-      this.treeOperations.refreshState(this);
-      this.updateMenuItems();
-    });
+  public static String appVersion() {
+    return VERSION;
   }
 
   private void registerExitConfirmation() {
@@ -1092,9 +1076,8 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     return Optional.of(AnnotatedPng.readDocument(path));
   }
 
-  private boolean hasClass(final AnnotationDocument document, final String className) {
-    return document.entries().stream()
-        .anyMatch(entry -> ClassNames.matchesIgnoreCase(entry.id(), className));
+  public static String appAuthor() {
+    return AUTHOR;
   }
 
   private void selectImagesByClass(
@@ -1127,13 +1110,17 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
         exception -> this.showError("Class search failed: " + exception.getMessage()));
   }
 
-  private List<String> findAllClasses(final List<Path> imagePaths) throws IOException {
-    final SortedSet<String> classes = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    for (final Path path : imagePaths) {
-      this.readAnnotationDocument(path).ifPresent(document ->
-          document.entries().forEach(entry -> classes.add(entry.id())));
-    }
-    return List.copyOf(classes);
+  private JMenu buildHelpMenu() {
+    final JMenu help = new JMenu("Help");
+    final JMenuItem about = new JMenuItem("About");
+    about.addActionListener(event -> JOptionPane.showMessageDialog(
+        this,
+        APP_TITLE + "\nVersion " + VERSION + "\nAuthor: " + AUTHOR,
+        "About",
+        JOptionPane.INFORMATION_MESSAGE,
+        this.icons.icon("appicon32x32.png")));
+    help.add(about);
+    return help;
   }
 
   private void showFoundClasses(final List<String> classes, final int scannedCount) {
@@ -1164,6 +1151,167 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     final String json = new AnnotationJsonCodec().encodePretty(canvas.session().document());
     final String title = "Annotations JSON — " + canvas.session().filePath().getFileName();
     ShowJsonDialog.show(this, title, json);
+  }
+
+  private void wireEvents() {
+    this.registerExitConfirmation();
+    this.registerGlobalEditorShortcuts();
+    this.workspace.setChangeListener(ignored -> this.onEditorStateChanged());
+    this.editorTabs.setStateChangeListener(this::onTabStateChanged);
+    this.editorTabs.setRevealInTreeListener(this.fileTree::reveal);
+    this.editorTabs.setSessionClosedListener(this.workspace::close);
+    this.fileTree.setFileOpenListener(this::openPath);
+    this.fileTree.addSelectionListener(event -> {
+      this.treeOperations.refreshState(this);
+      this.updateMenuItems();
+    });
+  }
+
+  private boolean hasClass(final AnnotationDocument document, final String className) {
+    return document.effectiveClassNames().stream()
+        .anyMatch(name -> ClassNames.matchesIgnoreCase(name, className));
+  }
+
+  private List<String> findAllClasses(final List<Path> imagePaths) throws IOException {
+    final SortedSet<String> classes = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    for (final Path path : imagePaths) {
+      this.readAnnotationDocument(path).ifPresent(document ->
+          classes.addAll(document.effectiveClassNames()));
+    }
+    return List.copyOf(classes);
+  }
+
+  private void onTabStateChanged() {
+    final ImageCanvas active = this.editorTabs.activeCanvas();
+    if (active != null && !active.session().filePath().equals(this.workspace.activePath())) {
+      this.workspace.setActive(active.session().filePath());
+      return;
+    }
+    this.updateMenuItems();
+  }
+
+  public Optional<Path> openedFolder() {
+    return this.fileTree.rootFolder();
+  }
+
+  public void openFolderProgrammatically(final Path folder) throws IOException {
+    this.fileTree.openFolder(folder);
+    this.treeOperations.refreshState(this);
+    this.updateMenuItems();
+    this.statusLabel.setText("Opened folder " + folder.getFileName());
+  }
+
+  public List<Path> treeImagePaths() {
+    return this.fileTree.imagePaths();
+  }
+
+  public void selectTreePathsProgrammatically(final List<Path> paths) {
+    this.fileTree.selectPaths(paths);
+    this.treeOperations.refreshState(this);
+    this.updateMenuItems();
+  }
+
+  public void revealInTreeProgrammatically(final Path path) {
+    this.fileTree.reveal(path);
+    this.treeOperations.refreshState(this);
+    this.updateMenuItems();
+  }
+
+  public Optional<Path> focusedImagePath() {
+    return Optional.ofNullable(this.editorTabs.activeCanvas())
+        .map(canvas -> canvas.session().filePath());
+  }
+
+  public List<Path> openImagePaths() {
+    return this.editorTabs.openTabPaths();
+  }
+
+  public Optional<ImageCanvas> canvasForPath(final Path path) {
+    return this.editorTabs.canvasFor(path);
+  }
+
+  public Optional<ImageToolBar> toolBarForPath(final Path path) {
+    return this.editorTabs.toolBarFor(path);
+  }
+
+  public EditorSession loadSessionFromDisk(final Path path) throws IOException {
+    return this.loadSession(path);
+  }
+
+  public void attachLoadedSession(final EditorSession session) {
+    this.showSession(session);
+  }
+
+  public void focusImageProgrammatically(final Path path) {
+    this.editorTabs.selectSession(path);
+    this.workspace.setActive(path);
+    this.updateMenuItems();
+  }
+
+  public void completeProgrammaticSave(
+      final Path source,
+      final Path target,
+      final EditorSession session,
+      final boolean unchangedDuringWrite,
+      final String statusText) {
+    session.rekey(target);
+    if (unchangedDuringWrite) {
+      session.markClean();
+      session.clearHistory();
+    }
+    this.afterSave(new SaveResult(source, target, session), statusText);
+  }
+
+  public boolean closeSessionWithoutPrompt(final Path path) {
+    return this.editorTabs.closeSessionWithoutPrompt(path);
+  }
+
+  public void refreshSessionCanvas(final Path path, final String statusText) {
+    this.editorTabs.canvasFor(path).ifPresent(canvas -> {
+      canvas.clearHoveredHandle();
+      canvas.repaintCanvas();
+      canvas.refreshToolbarState();
+    });
+    if (statusText != null) {
+      this.statusLabel.setText(statusText);
+    }
+    this.onEditorStateChanged();
+  }
+
+  public boolean undoSession(final Path path) {
+    final ImageCanvas canvas = this.editorTabs.canvasFor(path).orElse(null);
+    if (canvas == null) {
+      return false;
+    }
+    if (canvas.isAddVertexPending() || canvas.hasDraft()) {
+      canvas.cancelActiveDrawing();
+    }
+    if (!canvas.session().undo()) {
+      this.statusLabel.setText("Nothing to undo");
+      return false;
+    }
+    this.refreshSessionCanvas(path, "Undo");
+    return true;
+  }
+
+  public boolean redoSession(final Path path) {
+    final ImageCanvas canvas = this.editorTabs.canvasFor(path).orElse(null);
+    if (canvas == null) {
+      return false;
+    }
+    if (canvas.isAddVertexPending() || canvas.hasDraft()) {
+      canvas.cancelActiveDrawing();
+    }
+    if (!canvas.session().redo()) {
+      this.statusLabel.setText("Nothing to redo");
+      return false;
+    }
+    this.refreshSessionCanvas(path, "Redo");
+    return true;
+  }
+
+  public void setStatusText(final String text) {
+    this.statusLabel.setText(text);
   }
 
   private void updateMenuItems() {

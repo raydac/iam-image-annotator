@@ -10,6 +10,7 @@ import com.igormaznitsa.annotator.api.model.AnnotationColors;
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
 import com.igormaznitsa.annotator.api.model.AnnotationDocument;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.AnnotationGroup;
 import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.api.model.ObbCorners;
 import java.awt.AlphaComposite;
@@ -106,10 +107,103 @@ public final class AnnotationOverlayRenderer {
       graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       graphics.drawImage(base, 0, 0, null);
       this.paintPreviewAnnotations(graphics, base.getWidth(), base.getHeight(), document);
+      this.paintGroups(graphics, base.getWidth(), base.getHeight(), document, 1.0);
     } finally {
       graphics.dispose();
     }
     return composed;
+  }
+
+  public void paintGroups(
+      final Graphics2D graphics,
+      final int imageWidth,
+      final int imageHeight,
+      final AnnotationDocument document,
+      final double zoom) {
+    final double scale = safeZoom(zoom);
+    final float haloWidth = (float) (4.0 / scale);
+    final float lineWidth = (float) (2.0 / scale);
+    final double dotRadius = 3.5 / scale;
+    final double hubRadius = 7.0 / scale;
+
+    for (final AnnotationGroup group : document.groups()) {
+      final List<NormPoint> centers = group.memberKeys().stream()
+          .map(document::findByKey)
+          .flatMap(Optional::stream)
+          .filter(AnnotationEntry::visible)
+          .map(this::entryCentroid)
+          .toList();
+      if (centers.size() < AnnotationGroup.MIN_MEMBERS) {
+        continue;
+      }
+      double sumX = 0.0;
+      double sumY = 0.0;
+      for (final NormPoint pt : centers) {
+        sumX += pt.x();
+        sumY += pt.y();
+      }
+      final double gx = (sumX / centers.size()) * imageWidth;
+      final double gy = (sumY / centers.size()) * imageHeight;
+
+      graphics.setComposite(AlphaComposite.SrcOver);
+      for (final NormPoint pt : centers) {
+        final double mx = pt.x() * imageWidth;
+        final double my = pt.y() * imageHeight;
+        graphics.setStroke(
+            new BasicStroke(haloWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setColor(Color.BLACK);
+        graphics.draw(new Line2D.Double(mx, my, gx, gy));
+        graphics.setStroke(
+            new BasicStroke(lineWidth, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setColor(new Color(0, 225, 255));
+        graphics.draw(new Line2D.Double(mx, my, gx, gy));
+
+        graphics.setColor(Color.BLACK);
+        graphics.fill(new Ellipse2D.Double(
+            mx - dotRadius - 1.0 / scale, my - dotRadius - 1.0 / scale,
+            (dotRadius + 1.0 / scale) * 2.0, (dotRadius + 1.0 / scale) * 2.0));
+        graphics.setColor(Color.WHITE);
+        graphics.fill(new Ellipse2D.Double(
+            mx - dotRadius, my - dotRadius, dotRadius * 2.0, dotRadius * 2.0));
+      }
+
+      graphics.setColor(Color.BLACK);
+      graphics.fill(new Ellipse2D.Double(
+          gx - hubRadius - 2.0 / scale, gy - hubRadius - 2.0 / scale,
+          (hubRadius + 2.0 / scale) * 2.0, (hubRadius + 2.0 / scale) * 2.0));
+      graphics.setColor(Color.WHITE);
+      graphics.fill(new Ellipse2D.Double(
+          gx - hubRadius - 0.8 / scale, gy - hubRadius - 0.8 / scale,
+          (hubRadius + 0.8 / scale) * 2.0, (hubRadius + 0.8 / scale) * 2.0));
+      graphics.setColor(new Color(0, 200, 240));
+      graphics.fill(new Ellipse2D.Double(
+          gx - hubRadius + 0.6 / scale, gy - hubRadius + 0.6 / scale,
+          (hubRadius - 0.6 / scale) * 2.0, (hubRadius - 0.6 / scale) * 2.0));
+    }
+  }
+
+  private NormPoint entryCentroid(final AnnotationEntry entry) {
+    final AnnotationCoords coords = entry.coords();
+    return switch (entry.type()) {
+      case RECTANGLE, POSE2D -> NormPoint.of(
+          coords.x() + coords.width() / 2.0,
+          coords.y() + coords.height() / 2.0);
+      case POLYGON -> this.averagePoints(coords.points());
+      case OBB -> this.averagePoints(coords.corners());
+    };
+  }
+
+  private NormPoint averagePoints(final List<NormPoint> points) {
+    if (points == null || points.isEmpty()) {
+      return NormPoint.of(0.5, 0.5);
+    }
+    double sx = 0.0;
+    double sy = 0.0;
+    for (final NormPoint pt : points) {
+      sx += pt.x();
+      sy += pt.y();
+    }
+    return NormPoint.of(sx / points.size(), sy / points.size());
   }
 
   private void paintHiddenPreviewRectangle(
@@ -163,7 +257,7 @@ public final class AnnotationOverlayRenderer {
     }
   }
 
-  private void paintHiddenPreviewAnnotation(
+  public void paintHiddenPreviewAnnotation(
       final Graphics2D graphics,
       final int imageWidth,
       final int imageHeight,

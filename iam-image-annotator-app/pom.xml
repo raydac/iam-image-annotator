@@ -23,6 +23,7 @@
         <commons.lang3.version>3.22.0</commons.lang3.version>
         <gson.version>2.15.0</gson.version>
         <jbbp.version>3.0.3</jbbp.version>
+        <picocli.version>4.7.7</picocli.version>
     </properties>
 
     <dependencies>
@@ -52,6 +53,11 @@
             <artifactId>gson</artifactId>
             <version>${gson.version}</version>
         </dependency>
+        <dependency>
+            <groupId>info.picocli</groupId>
+            <artifactId>picocli</artifactId>
+            <version>${picocli.version}</version>
+        </dependency>
     </dependencies>
 
     <profiles>
@@ -64,19 +70,16 @@
                         <artifactId>launch4j-maven-plugin</artifactId>
                         <version>2.7.0</version>
                         <configuration>
-                            <headerType>gui</headerType>
-                            <outfile>${project.build.directory}/${project.build.finalName}.exe</outfile>
+                            <jar>${project.build.directory}/${project.build.finalName}.jar</jar>
                             <downloadUrl>https://bell-sw.com/pages/downloads/#/java-26-current</downloadUrl>
-                            <classPath>
-                                <mainClass>IamImageAnnotator</mainClass>
-                                <preCp>anything</preCp>
-                            </classPath>
-                            <icon>
-                                ${basedir}/appicon.ico
-                            </icon>
-                            <singleInstance>
-                                <mutexName>iam_image_annotator</mutexName>
-                            </singleInstance>
+                            <icon>${basedir}/appicon.ico</icon>
+                            <jre>
+                                <minVersion>${maven.compiler.release}.0.0</minVersion>
+                                <jdkPreference>preferJdk</jdkPreference>
+                                <opts>
+                                    <opt>-Xmx4G</opt>
+                                </opts>
+                            </jre>
                             <versionInfo>
                                 <fileVersion>1.0.0.0</fileVersion>
                                 <productVersion>1.0.0.0</productVersion>
@@ -87,29 +90,61 @@
                                 <productName>${project.name}</productName>
                                 <companyName>igormaznitsa.com</companyName>
                                 <internalName>${project.name}</internalName>
-                                <originalFilename>${project.build.finalName}.exe</originalFilename>
                             </versionInfo>
                         </configuration>
                         <executions>
                             <execution>
-                                <id>l4j-pack</id>
+                                <id>l4j-pack-gui</id>
                                 <phase>install</phase>
                                 <goals>
                                     <goal>launch4j</goal>
                                 </goals>
                                 <configuration>
-                                    <outfile>${project.build.directory}${file.separator}${project.build.finalName}.exe
-                                    </outfile>
-                                    <jre>
-                                        <minVersion>${maven.compiler.release}</minVersion>
-                                        <jdkPreference>preferJdk</jdkPreference>
-                                        <opts>
-                                            <opt>-Xmx4G</opt>
-                                        </opts>
-                                    </jre>
+                                    <headerType>gui</headerType>
+                                    <outfile>${project.build.directory}/${project.build.finalName}.exe</outfile>
+                                    <singleInstance>
+                                        <mutexName>iam_image_annotator</mutexName>
+                                    </singleInstance>
+                                    <versionInfo>
+                                        <originalFilename>${project.build.finalName}.exe</originalFilename>
+                                    </versionInfo>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>l4j-pack-cli</id>
+                                <phase>install</phase>
+                                <goals>
+                                    <goal>launch4j</goal>
+                                </goals>
+                                <configuration>
+                                    <headerType>console</headerType>
+                                    <outfile>${project.build.directory}/${project.build.finalName}-cli.exe</outfile>
+                                    <versionInfo>
+                                        <originalFilename>${project.build.finalName}-cli.exe</originalFilename>
+                                    </versionInfo>
                                 </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>mcp</id>
+            <properties>
+                <mcp.args>--mcp</mcp.args>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <configuration>
+                            <mainClass>${exec.mainClass}</mainClass>
+                            <arguments combine.self="override"/>
+                            <commandlineArgs>${mcp.args}</commandlineArgs>
+                            <cleanupDaemonThreads>false</cleanupDaemonThreads>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

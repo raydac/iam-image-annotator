@@ -287,4 +287,187 @@ class AnnotationSelectionEditorTest {
 
     assertTrue(handle.y() > center.y());
   }
+
+  @Test
+  void hitAnnotationPrefersSmallerShapeUnderBiggerShape() {
+    final AnnotationEntry small = new AnnotationEntry(
+        "small",
+        AnnotationType.RECTANGLE,
+        "#00ff00",
+        AnnotationCoords.rectangle(0.4, 0.4, 0.2, 0.2));
+    final AnnotationEntry big = new AnnotationEntry(
+        "big",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.1, 0.1, 0.8, 0.8));
+
+    assertEquals(
+        small.key(),
+        AnnotationSelectionEditor.hitAnnotation(List.of(small, big), 0.5, 0.5, 1000, 1000, 1.0)
+            .orElseThrow());
+    assertEquals(
+        big.key(),
+        AnnotationSelectionEditor.hitAnnotation(List.of(small, big), 0.2, 0.2, 1000, 1000, 1.0)
+            .orElseThrow());
+  }
+
+  @Test
+  void hitAnnotationPrefersSmallerShapeEvenWhenSharingOuterEdge() {
+    final AnnotationEntry cornerSmall = new AnnotationEntry(
+        "corner",
+        AnnotationType.RECTANGLE,
+        "#00ff00",
+        AnnotationCoords.rectangle(0.1, 0.1, 0.1, 0.1));
+    final AnnotationEntry enclosingBig = new AnnotationEntry(
+        "big",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.1, 0.1, 0.8, 0.8));
+
+    assertEquals(
+        cornerSmall.key(),
+        AnnotationSelectionEditor.hitAnnotation(
+                List.of(cornerSmall, enclosingBig), 0.104, 0.104, 1000, 1000, 1.0)
+            .orElseThrow());
+    assertEquals(
+        cornerSmall.key(),
+        AnnotationSelectionEditor.hitAnnotation(
+                List.of(cornerSmall, enclosingBig), 0.15, 0.15, 1000, 1000, 1.0)
+            .orElseThrow());
+  }
+
+  @Test
+  void hitAnnotationPrefersNestedStackAcrossPolygonObbAndRectangle() {
+    final AnnotationEntry innerPoly = new AnnotationEntry(
+        "inner",
+        AnnotationType.POLYGON,
+        "#0000ff",
+        AnnotationCoords.polygon(List.of(
+            NormPoint.of(0.45, 0.45),
+            NormPoint.of(0.55, 0.45),
+            NormPoint.of(0.55, 0.55),
+            NormPoint.of(0.45, 0.55))));
+    final AnnotationEntry midObb = new AnnotationEntry(
+        "mid",
+        AnnotationType.OBB,
+        "#00ff00",
+        AnnotationCoords.obb(List.of(
+            NormPoint.of(0.3, 0.3),
+            NormPoint.of(0.7, 0.3),
+            NormPoint.of(0.7, 0.7),
+            NormPoint.of(0.3, 0.7))));
+    final AnnotationEntry outerRect = new AnnotationEntry(
+        "outer",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.1, 0.1, 0.8, 0.8));
+    final List<AnnotationEntry> entries = List.of(innerPoly, midObb, outerRect);
+
+    assertEquals(
+        innerPoly.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.5, 0.5, 1000, 1000, 1.0).orElseThrow());
+    assertEquals(
+        midObb.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.35, 0.5, 1000, 1000, 1.0).orElseThrow());
+    assertEquals(
+        outerRect.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.15, 0.5, 1000, 1000, 1.0).orElseThrow());
+  }
+
+  @Test
+  void hitAnnotationPrefersCloserOutlineWhenEqualSizeShapesOverlap() {
+    final AnnotationEntry left = new AnnotationEntry(
+        "left",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.1, 0.1, 0.5, 0.5));
+    final AnnotationEntry right = new AnnotationEntry(
+        "right",
+        AnnotationType.RECTANGLE,
+        "#00ff00",
+        AnnotationCoords.rectangle(0.4, 0.1, 0.5, 0.5));
+    final List<AnnotationEntry> entries = List.of(left, right);
+
+    assertEquals(
+        right.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.42, 0.35, 1000, 1000, 1.0)
+            .orElseThrow());
+    assertEquals(
+        left.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.58, 0.35, 1000, 1000, 1.0)
+            .orElseThrow());
+  }
+
+  @Test
+  void hitAnnotationPrefersDirectlyClickedOutlineWhenShapesCross() {
+    final AnnotationEntry small = new AnnotationEntry(
+        "small",
+        AnnotationType.RECTANGLE,
+        "#00ff00",
+        AnnotationCoords.rectangle(0.15, 0.4, 0.2, 0.2));
+    final AnnotationEntry big = new AnnotationEntry(
+        "big",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.2, 0.1, 0.7, 0.8));
+    final List<AnnotationEntry> entries = List.of(small, big);
+
+    assertEquals(
+        big.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.203, 0.5, 1000, 1000, 1.0)
+            .orElseThrow());
+    assertEquals(
+        small.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.25, 0.5, 1000, 1000, 1.0).orElseThrow());
+  }
+
+  @Test
+  void hitAnnotationBreaksIdenticalTiesByTopmostAndExcludesGivenKey() {
+    final AnnotationEntry bottom = new AnnotationEntry(
+        "bottom",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.2, 0.2, 0.4, 0.4));
+    final AnnotationEntry top = new AnnotationEntry(
+        "top",
+        AnnotationType.RECTANGLE,
+        "#00ff00",
+        AnnotationCoords.rectangle(0.2, 0.2, 0.4, 0.4));
+    final List<AnnotationEntry> entries = List.of(bottom, top);
+
+    assertEquals(
+        top.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.4, 0.4, 1000, 1000, 1.0).orElseThrow());
+    assertEquals(
+        bottom.key(),
+        AnnotationSelectionEditor.hitAnnotationExcluding(
+                entries, top.key(), 0.4, 0.4, 1000, 1000, 1.0)
+            .orElseThrow());
+    assertTrue(AnnotationSelectionEditor.areEquallyClose(
+        bottom, top, 0.4, 0.4, 1000, 1000, 1.0));
+  }
+
+  @Test
+  void hitAnnotationRespectsImageAspectRatioForBoundaryDistance() {
+    final AnnotationEntry horizontalBand = new AnnotationEntry(
+        "h",
+        AnnotationType.RECTANGLE,
+        "#ff0000",
+        AnnotationCoords.rectangle(0.0, 0.4, 1.0, 0.2));
+    final AnnotationEntry verticalBand = new AnnotationEntry(
+        "v",
+        AnnotationType.RECTANGLE,
+        "#00ff00",
+        AnnotationCoords.rectangle(0.4, 0.0, 0.2, 1.0));
+    final List<AnnotationEntry> entries = List.of(horizontalBand, verticalBand);
+
+    assertEquals(
+        horizontalBand.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.45, 0.45, 4000, 500, 1.0)
+            .orElseThrow());
+    assertEquals(
+        verticalBand.key(),
+        AnnotationSelectionEditor.hitAnnotation(entries, 0.45, 0.45, 500, 4000, 1.0)
+            .orElseThrow());
+  }
 }

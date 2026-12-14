@@ -1,30 +1,41 @@
 package com.igormaznitsa.annotator.ui.editor;
 
+import static java.lang.Math.abs;
 import static java.lang.Math.clamp;
 import static java.lang.Math.hypot;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
+import static java.lang.Math.round;
 
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
+import com.igormaznitsa.annotator.api.model.AnnotationDocument;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.AnnotationGroup;
 import com.igormaznitsa.annotator.api.model.AnnotationType;
 import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.api.model.ObbCorners;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 public final class AnnotationSelectionEditor {
 
   public static final double VERTEX_HIT_RADIUS_SCREEN_PX = 9.0;
   public static final double ROTATION_HANDLE_HIT_RADIUS_SCREEN_PX = 11.0;
+  public static final double GROUP_CENTER_HIT_RADIUS_SCREEN_PX = 10.0;
   public static final double ROTATION_ARM_SCREEN_PX = 48.0;
   public static final double EDGE_HIT_TOLERANCE_SCREEN_PX = 10.0;
+  public static final double OUTLINE_HIT_BAND_SCREEN_PX = 6.0;
 
   private static final double ROTATION_ARM_ANGLE_RAD = -Math.PI / 2.0;
   private static final double MIN_ZOOM = 0.05;
   private static final double MIN_RECT_SPAN = 1e-6;
   private static final int POLYGON_MIN_VERTICES = 3;
+  private static final int DEFAULT_HIT_REFERENCE_SIZE_PX = 1000;
+  private static final double DISTANCE_QUANTIZATION_SCALE = 1000.0;
+  private static final double AREA_QUANTIZATION_SCALE = 1e9;
+  private static final double DEGENERATE_AREA_THRESHOLD = 1e-12;
 
   private AnnotationSelectionEditor() {
   }
@@ -194,6 +205,19 @@ public final class AnnotationSelectionEditor {
       final int imageWidth,
       final int imageHeight,
       final double zoom) {
+    return hitControlHandle(entry, normX, normY, imageWidth, imageHeight, zoom)
+        .or(() -> containsPoint(entry, normX, normY)
+            ? Optional.of(new AnnotationHandle.Body(entry.key()))
+            : Optional.empty());
+  }
+
+  public static Optional<AnnotationHandle> hitControlHandle(
+      final AnnotationEntry entry,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
     if (!entry.visible()) {
       return Optional.empty();
     }
@@ -208,21 +232,15 @@ public final class AnnotationSelectionEditor {
         return Optional.of(new AnnotationHandle.Rotate(entry.key()));
       }
     }
-    final Optional<Integer> nearestVertex = findNearestVertexIndex(
+    return findNearestVertexIndex(
         handlePositions(entry),
         normX,
         normY,
         imageWidth,
         imageHeight,
         effectiveZoom,
-        VERTEX_HIT_RADIUS_SCREEN_PX);
-    if (nearestVertex.isPresent()) {
-      return Optional.of(new AnnotationHandle.Vertex(entry.key(), nearestVertex.get()));
-    }
-    if (containsPoint(entry, normX, normY)) {
-      return Optional.of(new AnnotationHandle.Body(entry.key()));
-    }
-    return Optional.empty();
+        VERTEX_HIT_RADIUS_SCREEN_PX)
+        .map(index -> new AnnotationHandle.Vertex(entry.key(), index));
   }
 
   public static boolean containsPoint(final AnnotationEntry entry, final double nx,
@@ -234,17 +252,132 @@ public final class AnnotationSelectionEditor {
       final List<AnnotationEntry> entries,
       final double normX,
       final double normY) {
-    for (int i = entries.size() - 1; i >= 0; i--) {
-      final AnnotationEntry entry = entries.get(i);
-      if (entry.visible() && contains(entry, normX, normY)) {
-        return Optional.of(entry.key());
-      }
-    }
-    return Optional.empty();
+    return hitAnnotation(
+        entries,
+        normX,
+        normY,
+        DEFAULT_HIT_REFERENCE_SIZE_PX,
+        DEFAULT_HIT_REFERENCE_SIZE_PX,
+        1.0);
+  }
+
+  public static Optional<String> hitAnnotation(
+      final List<AnnotationEntry> entries,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    return hitAnnotations(entries, normX, normY, imageWidth, imageHeight, zoom).stream()
+        .findFirst()
+        .map(AnnotationEntry::key);
+  }
+
+  public static Optional<String> hitAnnotationExcluding(
+      final List<AnnotationEntry> entries,
+      final String excludedKey,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    return hitAnnotations(entries, normX, normY, imageWidth, imageHeight, zoom).stream()
+        .map(AnnotationEntry::key)
+        .filter(key -> !key.equals(excludedKey))
+        .findFirst();
+  }
+
+  public static List<AnnotationEntry> hitAnnotations(
+      final List<AnnotationEntry> entries,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    final int safeWidth = max(1, imageWidth);
+    final int safeHeight = max(1, imageHeight);
+    final double effectiveZoom = safeZoom(zoom);
+    return IntStream.range(0, entries.size())
+        .filter(i -> containsPoint(entries.get(i), normX, normY))
+        .mapToObj(i -> buildHitCandidate(
+            entries.get(i), i, normX, normY, safeWidth, safeHeight, effectiveZoom))
+        .sorted(HitCandidate::comparePriority)
+        .map(HitCandidate::entry)
+        .toList();
+  }
+
+  public static boolean areEquallyClose(
+      final AnnotationEntry first,
+      final AnnotationEntry second,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    final int safeWidth = max(1, imageWidth);
+    final int safeHeight = max(1, imageHeight);
+    final double effectiveZoom = safeZoom(zoom);
+    final HitCandidate firstCandidate =
+        buildHitCandidate(first, 0, normX, normY, safeWidth, safeHeight, effectiveZoom);
+    final HitCandidate secondCandidate =
+        buildHitCandidate(second, 0, normX, normY, safeWidth, safeHeight, effectiveZoom);
+    return firstCandidate.isEquallyCloseTo(secondCandidate);
   }
 
   public static NormPoint centroid(final AnnotationEntry entry) {
     return centroid(entry.type(), entry.coords());
+  }
+
+  public static List<AnnotationEntry> visibleGroupMembers(
+      final AnnotationDocument document,
+      final List<String> memberKeys) {
+    return memberKeys.stream()
+        .map(document::findByKey)
+        .flatMap(Optional::stream)
+        .filter(AnnotationEntry::visible)
+        .toList();
+  }
+
+  public static Optional<NormPoint> groupGeometricCenter(
+      final AnnotationDocument document,
+      final List<String> memberKeys) {
+    final List<AnnotationEntry> visible = visibleGroupMembers(document, memberKeys);
+    if (visible.size() < 2) {
+      return Optional.empty();
+    }
+    double sumX = 0.0;
+    double sumY = 0.0;
+    for (final AnnotationEntry member : visible) {
+      final NormPoint center = centroid(member);
+      sumX += center.x();
+      sumY += center.y();
+    }
+    return Optional.of(NormPoint.of(sumX / visible.size(), sumY / visible.size()));
+  }
+
+  public static Optional<AnnotationGroup> hitGroupCenter(
+      final AnnotationDocument document,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    final double effectiveZoom = safeZoom(zoom);
+    AnnotationGroup best = null;
+    double bestDistance = GROUP_CENTER_HIT_RADIUS_SCREEN_PX;
+    for (final AnnotationGroup group : document.groups()) {
+      final Optional<NormPoint> center = groupGeometricCenter(document, group.memberKeys());
+      if (center.isEmpty()) {
+        continue;
+      }
+      final double dist = distanceInScreenPx(
+          center.get(), normX, normY, imageWidth, imageHeight, effectiveZoom);
+      if (dist <= bestDistance) {
+        bestDistance = dist;
+        best = group;
+      }
+    }
+    return Optional.ofNullable(best);
   }
 
   public static ShapeTransformResult rotate(
@@ -838,6 +971,96 @@ public final class AnnotationSelectionEditor {
         coords.x(), coords.y(), coords.width(), coords.height(), keypoints));
   }
 
+  private static HitCandidate buildHitCandidate(
+      final AnnotationEntry entry,
+      final int layerIndex,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    final double edgeDistancePx =
+        distanceToBoundaryInScreenPx(entry, normX, normY, imageWidth, imageHeight, zoom);
+    final double centroidDistancePx =
+        distanceInScreenPx(centroid(entry), normX, normY, imageWidth, imageHeight, zoom);
+    return new HitCandidate(
+        entry,
+        layerIndex,
+        edgeDistancePx <= OUTLINE_HIT_BAND_SCREEN_PX,
+        round(edgeDistancePx * DISTANCE_QUANTIZATION_SCALE),
+        round(normalizedArea(entry) * AREA_QUANTIZATION_SCALE),
+        round(centroidDistancePx * DISTANCE_QUANTIZATION_SCALE));
+  }
+
+  private static double distanceToBoundaryInScreenPx(
+      final AnnotationEntry entry,
+      final double normX,
+      final double normY,
+      final int imageWidth,
+      final int imageHeight,
+      final double zoom) {
+    final List<NormPoint> vertices = boundaryVertices(entry);
+    if (vertices.size() < 2) {
+      return Double.POSITIVE_INFINITY;
+    }
+    double bestImagePx = Double.POSITIVE_INFINITY;
+    for (int i = 0; i < vertices.size(); i++) {
+      final NormPoint start = vertices.get(i);
+      final NormPoint end = vertices.get((i + 1) % vertices.size());
+      final double dist = Geometry.projectToSegmentInImage(
+          start, end, normX, normY, imageWidth, imageHeight).distancePixels();
+      if (dist < bestImagePx) {
+        bestImagePx = dist;
+      }
+    }
+    return bestImagePx * zoom;
+  }
+
+  private static List<NormPoint> boundaryVertices(final AnnotationEntry entry) {
+    return switch (entry.type()) {
+      case RECTANGLE, POSE2D -> rectangleCorners(entry.coords());
+      case POLYGON -> entry.coords().points();
+      case OBB -> entry.coords().corners();
+    };
+  }
+
+  private static double normalizedArea(final AnnotationEntry entry) {
+    final AnnotationCoords coords = entry.coords();
+    return switch (entry.type()) {
+      case RECTANGLE, POSE2D -> max(0.0, coords.width()) * max(0.0, coords.height());
+      case POLYGON -> polygonArea(coords.points());
+      case OBB -> polygonArea(coords.corners());
+    };
+  }
+
+  private static double polygonArea(final List<NormPoint> points) {
+    if (points.size() < 3) {
+      return 0.0;
+    }
+    double doubleArea = 0.0;
+    for (int i = 0, j = points.size() - 1; i < points.size(); j = i++) {
+      final NormPoint pi = points.get(i);
+      final NormPoint pj = points.get(j);
+      doubleArea += pj.x() * pi.y() - pi.x() * pj.y();
+    }
+    final double shoelace = abs(doubleArea) * 0.5;
+    return shoelace > DEGENERATE_AREA_THRESHOLD ? shoelace : boundingBoxArea(points);
+  }
+
+  private static double boundingBoxArea(final List<NormPoint> points) {
+    double minX = Double.POSITIVE_INFINITY;
+    double minY = Double.POSITIVE_INFINITY;
+    double maxX = Double.NEGATIVE_INFINITY;
+    double maxY = Double.NEGATIVE_INFINITY;
+    for (final NormPoint point : points) {
+      minX = min(minX, point.x());
+      minY = min(minY, point.y());
+      maxX = max(maxX, point.x());
+      maxY = max(maxY, point.y());
+    }
+    return max(0.0, maxX - minX) * max(0.0, maxY - minY);
+  }
+
   private static boolean contains(final AnnotationEntry entry, final double nx, final double ny) {
     final AnnotationCoords coords = entry.coords();
     return switch (entry.type()) {
@@ -863,6 +1086,56 @@ public final class AnnotationSelectionEditor {
       }
     }
     return inside;
+  }
+
+  private record HitCandidate(
+      AnnotationEntry entry,
+      int layerIndex,
+      boolean onOutline,
+      long quantizedEdgeDistancePx,
+      long quantizedArea,
+      long quantizedCentroidDistancePx) {
+
+    int comparePriority(final HitCandidate other) {
+      final int outlineOrder = Boolean.compare(other.onOutline, this.onOutline);
+      if (outlineOrder != 0) {
+        return outlineOrder;
+      }
+      if (this.onOutline) {
+        final int edgeOrder =
+            Long.compare(this.quantizedEdgeDistancePx, other.quantizedEdgeDistancePx);
+        if (edgeOrder != 0) {
+          return edgeOrder;
+        }
+        final int areaOrder = Long.compare(this.quantizedArea, other.quantizedArea);
+        if (areaOrder != 0) {
+          return areaOrder;
+        }
+      } else {
+        final int areaOrder = Long.compare(this.quantizedArea, other.quantizedArea);
+        if (areaOrder != 0) {
+          return areaOrder;
+        }
+        final int edgeOrder =
+            Long.compare(this.quantizedEdgeDistancePx, other.quantizedEdgeDistancePx);
+        if (edgeOrder != 0) {
+          return edgeOrder;
+        }
+      }
+      final int centroidOrder =
+          Long.compare(this.quantizedCentroidDistancePx, other.quantizedCentroidDistancePx);
+      if (centroidOrder != 0) {
+        return centroidOrder;
+      }
+      return Integer.compare(other.layerIndex, this.layerIndex);
+    }
+
+    boolean isEquallyCloseTo(final HitCandidate other) {
+      return this.onOutline == other.onOutline
+          && this.quantizedEdgeDistancePx == other.quantizedEdgeDistancePx
+          && this.quantizedArea == other.quantizedArea
+          && this.quantizedCentroidDistancePx == other.quantizedCentroidDistancePx;
+    }
   }
 
   public record VertexInsertion(int vertexIndex, NormPoint point) {

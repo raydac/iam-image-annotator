@@ -84,13 +84,20 @@ the centre on load/save (`ObbCorners.normalize`).
 
 ```json
 {
-  "annotations": [ /* AnnotationEntry[] */ ]
+  "annotations": [ /* ungrouped AnnotationEntry[] */ ],
+  "groups": [
+    {
+      "id": "vehicle",
+      "annotations": [ /* grouped AnnotationEntry[] */ ]
+    }
+  ]
 }
 ```
 
-| Field         | Type  | Required | Description                           |
-|---------------|-------|----------|---------------------------------------|
-| `annotations` | array | yes      | All shapes on the image; may be empty |
+| Field         | Type  | Required | Description                                                                                                                                               |
+|---------------|-------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `annotations` | array | yes      | Ungrouped shapes on the image; may be empty                                                                                                               |
+| `groups`      | array | no       | Linked shape groups (omitted when none exist). Each group has optional `id` (defaults to first shape's `id`) and `annotations` array of its member shapes |
 
 ### Annotation entry (common fields)
 

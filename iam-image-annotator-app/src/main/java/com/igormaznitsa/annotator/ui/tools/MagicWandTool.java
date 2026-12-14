@@ -73,6 +73,13 @@ public final class MagicWandTool extends AbstractMouseEditTool {
   }
 
   @Override
+  public void activateSilently(final EditorPanelContext context) {
+    this.applySettings(context, lastSettings);
+    super.activate(context);
+    this.requestCanvasFocus(context);
+  }
+
+  @Override
   public void deactivate(final EditorPanelContext context) {
     this.armed = false;
     this.sampleGrid = null;

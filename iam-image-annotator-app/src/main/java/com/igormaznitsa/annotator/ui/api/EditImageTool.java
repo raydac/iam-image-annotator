@@ -11,9 +11,17 @@ public interface EditImageTool {
 
   String iconFileName();
 
+  default String fallbackLabel() {
+    return "";
+  }
+
   boolean isExclusive();
 
   void activate(EditorPanelContext context);
+
+  default void activateSilently(final EditorPanelContext context) {
+    this.activate(context);
+  }
 
   void deactivate(EditorPanelContext context);
 

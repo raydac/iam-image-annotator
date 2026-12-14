@@ -72,7 +72,10 @@ public final class MaskColorTool extends AbstractMouseEditTool {
     return AnnotationSelectionEditor.hitAnnotation(
             context.session().document().entries(),
             norm.x(),
-            norm.y())
+            norm.y(),
+            context.image().getWidth(),
+            context.image().getHeight(),
+            context.zoom())
         .flatMap(context.session().document()::findByKey);
   }
 

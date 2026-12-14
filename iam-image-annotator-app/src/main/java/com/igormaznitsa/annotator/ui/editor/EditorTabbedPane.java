@@ -10,8 +10,10 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -114,6 +116,18 @@ public final class EditorTabbedPane extends JTabbedPane {
     return this.canvasAt(index);
   }
 
+  public Optional<ImageCanvas> canvasFor(final Path path) {
+    return Optional.ofNullable(this.canvases.get(path));
+  }
+
+  public Optional<ImageToolBar> toolBarFor(final Path path) {
+    return Optional.ofNullable(this.toolBars.get(path));
+  }
+
+  public List<Path> openTabPaths() {
+    return List.copyOf(this.canvases.keySet());
+  }
+
   public void selectSession(final Path path) {
     for (int i = 0; i < this.getTabCount(); i++) {
       final EditorSession session = this.sessionAt(i);
@@ -169,6 +183,13 @@ public final class EditorTabbedPane extends JTabbedPane {
       if (choice != JOptionPane.OK_OPTION) {
         return false;
       }
+    }
+    return this.closeSessionWithoutPrompt(path);
+  }
+
+  public boolean closeSessionWithoutPrompt(final Path path) {
+    if (!this.canvases.containsKey(path)) {
+      return false;
     }
     for (int i = 0; i < this.getTabCount(); i++) {
       final EditorSession session = this.sessionAt(i);

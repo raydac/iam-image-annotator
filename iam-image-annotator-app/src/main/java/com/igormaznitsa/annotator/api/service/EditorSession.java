@@ -2,6 +2,7 @@ package com.igormaznitsa.annotator.api.service;
 
 import com.igormaznitsa.annotator.api.model.AnnotationDocument;
 import com.igormaznitsa.annotator.api.model.AnnotationDocumentHistory;
+import com.igormaznitsa.annotator.api.model.AnnotationDocumentSnapshot;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
 import com.igormaznitsa.annotator.api.model.ClassNames;
 import com.igormaznitsa.annotator.api.png.AnnotatedPng;
@@ -59,11 +60,16 @@ public final class EditorSession {
   }
 
   public void recordUndoCheckpoint() {
-    this.history.recordCheckpoint(this.document.snapshotEntries());
+    this.history.recordDocumentCheckpoint(this.document.snapshot());
   }
 
   public void recordUndoCheckpoint(final List<AnnotationEntry> snapshot) {
-    this.history.recordCheckpoint(snapshot);
+    this.history.recordDocumentCheckpoint(
+        new AnnotationDocumentSnapshot(snapshot, this.document.snapshotGroups()));
+  }
+
+  public void recordUndoCheckpoint(final AnnotationDocumentSnapshot snapshot) {
+    this.history.recordDocumentCheckpoint(snapshot);
   }
 
   public boolean canUndo() {
@@ -75,24 +81,24 @@ public final class EditorSession {
   }
 
   public boolean undo() {
-    final List<AnnotationEntry> restored =
-        this.history.undo(this.document.snapshotEntries()).orElse(null);
+    final AnnotationDocumentSnapshot restored =
+        this.history.undoDocument(this.document.snapshot()).orElse(null);
     if (restored == null) {
       return false;
     }
-    this.document.restoreEntries(restored);
+    this.document.restore(restored);
     this.clearSelection();
     this.markDirty();
     return true;
   }
 
   public boolean redo() {
-    final List<AnnotationEntry> restored =
-        this.history.redo(this.document.snapshotEntries()).orElse(null);
+    final AnnotationDocumentSnapshot restored =
+        this.history.redoDocument(this.document.snapshot()).orElse(null);
     if (restored == null) {
       return false;
     }
-    this.document.restoreEntries(restored);
+    this.document.restore(restored);
     this.clearSelection();
     this.markDirty();
     return true;

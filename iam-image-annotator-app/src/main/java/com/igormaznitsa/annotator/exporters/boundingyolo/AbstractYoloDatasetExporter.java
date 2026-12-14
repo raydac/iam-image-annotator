@@ -127,7 +127,10 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
     this.report(progressConsumer, this.title + " export complete", EXPORT_END_PERCENT);
   }
 
-  protected abstract List<YoloRawLabel> rawLabelsOf(AnnotationDocument document);
+  protected abstract List<YoloRawLabel> rawLabelsOf(
+      AnnotationDocument document,
+      int imageWidth,
+      int imageHeight);
 
   protected final Optional<YoloBoundingBox.Bounds> pointBounds(final List<NormPoint> points) {
     if (points == null || points.isEmpty()
@@ -175,14 +178,18 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
       return Optional.empty();
     }
 
-    final List<YoloRawLabel> labels = this.rawLabelsOf(source.get().document());
+    final BufferedImage baseImage = source.get().baseImage();
+    final List<YoloRawLabel> labels = this.rawLabelsOf(
+        source.get().document(),
+        baseImage.getWidth(),
+        baseImage.getHeight());
     if (labels.isEmpty()) {
       return Optional.empty();
     }
     return Optional.of(new YoloRawSample(
         imageFile,
-        source.get().baseImage(),
-        this.perceptualHash.hash(source.get().baseImage()),
+        baseImage,
+        this.perceptualHash.hash(baseImage),
         labels));
   }
 

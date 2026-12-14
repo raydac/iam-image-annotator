@@ -1,5 +1,7 @@
 package com.igormaznitsa.annotator.api.json;
 
+import java.util.List;
+
 /**
  * Gson DTO for one annotation entry.
  */
@@ -11,6 +13,7 @@ final class AnnotationEntryJson {
   Object lock;
   Object visible;
   AnnotationCoordsJson coords;
+  List<AnnotationEntryJson> annotations;
 
   AnnotationEntryJson() {
   }

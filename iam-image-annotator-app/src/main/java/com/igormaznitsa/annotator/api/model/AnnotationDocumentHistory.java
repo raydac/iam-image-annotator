@@ -1,7 +1,8 @@
 package com.igormaznitsa.annotator.api.model;
 
+import static java.util.Objects.requireNonNull;
+
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
@@ -10,8 +11,8 @@ public final class AnnotationDocumentHistory {
 
   private static final int MAX_DEPTH = 100;
 
-  private final Deque<List<AnnotationEntry>> undoStack = new ArrayDeque<>();
-  private final Deque<List<AnnotationEntry>> redoStack = new ArrayDeque<>();
+  private final Deque<AnnotationDocumentSnapshot> undoStack = new ArrayDeque<>();
+  private final Deque<AnnotationDocumentSnapshot> redoStack = new ArrayDeque<>();
 
   public void clear() {
     this.undoStack.clear();
@@ -19,7 +20,11 @@ public final class AnnotationDocumentHistory {
   }
 
   public void recordCheckpoint(final List<AnnotationEntry> currentEntries) {
-    this.undoStack.push(this.copyEntries(currentEntries));
+    this.recordDocumentCheckpoint(new AnnotationDocumentSnapshot(currentEntries, List.of()));
+  }
+
+  public void recordDocumentCheckpoint(final AnnotationDocumentSnapshot snapshot) {
+    this.undoStack.push(requireNonNull(snapshot, "snapshot"));
     this.redoStack.clear();
     while (this.undoStack.size() > MAX_DEPTH) {
       this.undoStack.removeLast();
@@ -27,19 +32,31 @@ public final class AnnotationDocumentHistory {
   }
 
   public Optional<List<AnnotationEntry>> undo(final List<AnnotationEntry> currentEntries) {
+    return this.undoDocument(new AnnotationDocumentSnapshot(currentEntries, List.of()))
+        .map(AnnotationDocumentSnapshot::entries);
+  }
+
+  public Optional<AnnotationDocumentSnapshot> undoDocument(
+      final AnnotationDocumentSnapshot currentSnapshot) {
     if (this.undoStack.isEmpty()) {
       return Optional.empty();
     }
-    this.redoStack.push(this.copyEntries(currentEntries));
-    return Optional.of(this.copyEntries(this.undoStack.pop()));
+    this.redoStack.push(requireNonNull(currentSnapshot, "currentSnapshot"));
+    return Optional.of(this.undoStack.pop());
   }
 
   public Optional<List<AnnotationEntry>> redo(final List<AnnotationEntry> currentEntries) {
+    return this.redoDocument(new AnnotationDocumentSnapshot(currentEntries, List.of()))
+        .map(AnnotationDocumentSnapshot::entries);
+  }
+
+  public Optional<AnnotationDocumentSnapshot> redoDocument(
+      final AnnotationDocumentSnapshot currentSnapshot) {
     if (this.redoStack.isEmpty()) {
       return Optional.empty();
     }
-    this.undoStack.push(this.copyEntries(currentEntries));
-    return Optional.of(this.copyEntries(this.redoStack.pop()));
+    this.undoStack.push(requireNonNull(currentSnapshot, "currentSnapshot"));
+    return Optional.of(this.redoStack.pop());
   }
 
   public boolean canUndo() {
@@ -48,9 +65,5 @@ public final class AnnotationDocumentHistory {
 
   public boolean canRedo() {
     return !this.redoStack.isEmpty();
-  }
-
-  private List<AnnotationEntry> copyEntries(final List<AnnotationEntry> source) {
-    return List.copyOf(new ArrayList<>(source));
   }
 }

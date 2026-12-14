@@ -41,4 +41,11 @@ public sealed interface EditorDraft {
 
   record PendingShape(AnnotationType type, AnnotationCoords coords) implements EditorDraft {
   }
+
+  record GroupSelection(List<String> memberKeys) implements EditorDraft {
+
+    public GroupSelection {
+      memberKeys = List.copyOf(memberKeys);
+    }
+  }
 }

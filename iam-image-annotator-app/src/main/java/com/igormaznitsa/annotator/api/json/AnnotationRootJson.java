@@ -2,17 +2,18 @@ package com.igormaznitsa.annotator.api.json;
 
 import java.util.List;
 
-/**
- * Root object stored in the iANN PNG chunk and exported JSON files.
- */
 final class AnnotationRootJson {
 
   List<AnnotationEntryJson> annotations;
+  List<AnnotationGroupJson> groups;
 
   AnnotationRootJson() {
   }
 
-  AnnotationRootJson(final List<AnnotationEntryJson> annotations) {
+  AnnotationRootJson(
+      final List<AnnotationEntryJson> annotations,
+      final List<AnnotationGroupJson> groups) {
     this.annotations = annotations;
+    this.groups = groups;
   }
 }

@@ -6,6 +6,7 @@ import static java.lang.Math.clamp;
 import com.igormaznitsa.annotator.api.model.AnnotationCoords;
 import com.igormaznitsa.annotator.api.model.AnnotationDocument;
 import com.igormaznitsa.annotator.api.model.AnnotationEntry;
+import com.igormaznitsa.annotator.api.model.AnnotationGroup;
 import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.api.service.EditorSession;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -49,24 +51,70 @@ public final class SegmentYoloImageExporter extends AbstractYoloDatasetExporter 
   }
 
   @Override
-  protected List<YoloRawLabel> rawLabelsOf(final AnnotationDocument document) {
-    return document.entries().stream()
+  protected List<YoloRawLabel> rawLabelsOf(
+      final AnnotationDocument document,
+      final int imageWidth,
+      final int imageHeight) {
+    final Set<String> groupedKeys = document.groups().stream()
+        .flatMap(group -> group.memberKeys().stream())
+        .collect(Collectors.toSet());
+
+    final List<YoloRawLabel> labels = new ArrayList<>();
+    document.entries().stream()
         .filter(AnnotationEntry::visible)
+        .filter(entry -> !groupedKeys.contains(entry.key()))
         .map(this::toRawLabel)
         .flatMap(Optional::stream)
+        .forEach(labels::add);
+
+    for (final AnnotationGroup group : document.groups()) {
+      this.toGroupRawLabel(document, group, imageWidth, imageHeight).ifPresent(labels::add);
+    }
+    return List.copyOf(labels);
+  }
+
+  private Optional<YoloRawLabel> toGroupRawLabel(
+      final AnnotationDocument document,
+      final AnnotationGroup group,
+      final int imageWidth,
+      final int imageHeight) {
+    final List<List<NormPoint>> memberPolygons = group.memberKeys().stream()
+        .map(document::findByKey)
+        .flatMap(Optional::stream)
+        .filter(AnnotationEntry::visible)
+        .map(this::validSegmentPoints)
+        .flatMap(Optional::stream)
         .toList();
+    if (memberPolygons.isEmpty()) {
+      return Optional.empty();
+    }
+    final List<NormPoint> merged =
+        YoloGroupSegmentMerger.merge(memberPolygons, imageWidth, imageHeight);
+    if (merged.size() < MIN_SEGMENT_POINTS) {
+      return Optional.empty();
+    }
+    return this.pointBounds(merged)
+        .map(bounds -> new YoloRawLabel(
+            toYoloClassName(group.id()),
+            classId -> this.formatSegmentLine(classId, merged),
+            bounds));
   }
 
   private Optional<YoloRawLabel> toRawLabel(final AnnotationEntry entry) {
+    return this.validSegmentPoints(entry)
+        .flatMap(points -> this.pointBounds(points)
+            .map(bounds -> new YoloRawLabel(
+                this.normalizedClassName(entry),
+                classId -> this.formatSegmentLine(classId, points),
+                bounds)));
+  }
+
+  private Optional<List<NormPoint>> validSegmentPoints(final AnnotationEntry entry) {
     final List<NormPoint> points = this.sanitizePolygon(this.segmentPoints(entry));
     if (points.size() < MIN_SEGMENT_POINTS || this.polygonArea(points) < MIN_POLYGON_AREA) {
       return Optional.empty();
     }
-    return this.pointBounds(points)
-        .map(bounds -> new YoloRawLabel(
-            this.normalizedClassName(entry),
-            classId -> this.formatSegmentLine(classId, points),
-            bounds));
+    return Optional.of(points);
   }
 
   private List<NormPoint> segmentPoints(final AnnotationEntry entry) {

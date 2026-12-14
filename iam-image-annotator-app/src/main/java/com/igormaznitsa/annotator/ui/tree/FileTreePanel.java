@@ -67,6 +67,10 @@ public final class FileTreePanel extends JScrollPane {
     return this.rootFolder != null;
   }
 
+  public Optional<Path> rootFolder() {
+    return Optional.ofNullable(this.rootFolder);
+  }
+
   public void addSelectionListener(final TreeSelectionListener listener) {
     this.tree.addTreeSelectionListener(listener);
   }

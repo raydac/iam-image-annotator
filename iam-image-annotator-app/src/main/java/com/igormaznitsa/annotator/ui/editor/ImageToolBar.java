@@ -8,11 +8,14 @@ import com.igormaznitsa.annotator.ui.dialog.LayerOrderDialog;
 import com.igormaznitsa.annotator.ui.icons.IconService;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Frame;
+import java.awt.Insets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import javax.swing.AbstractButton;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -39,6 +42,7 @@ public final class ImageToolBar extends JPanel {
   private final Map<EditImageTool, JToggleButton> toolButtons = new LinkedHashMap<>();
   private final Map<ImageViewToggle, JToggleButton> viewToggleButtons = new LinkedHashMap<>();
   private final Map<ImageViewAction, JButton> shapeActionButtons = new LinkedHashMap<>();
+  private String activeToolId;
 
   public ImageToolBar(
       final IconService icons,
@@ -67,7 +71,7 @@ public final class ImageToolBar extends JPanel {
     for (final EditImageTool tool : this.tools) {
       if (tool.isExclusive()) {
         final JToggleButton button = tool.createToggleButton(() -> this.activateExclusive(tool));
-        this.configureToolbarButton(button, tool.iconFileName());
+        this.configureToolbarButton(button, tool.iconFileName(), tool.fallbackLabel());
         this.exclusiveGroup.add(button);
         this.toolButtons.put(tool, button);
         this.addToolbarButton(button);
@@ -130,8 +134,22 @@ public final class ImageToolBar extends JPanel {
   }
 
   private void configureToolbarButton(final AbstractButton button, final String iconFileName) {
-    button.setIcon(this.icons.icon16(iconFileName));
-    button.setText(null);
+    this.configureToolbarButton(button, iconFileName, "");
+  }
+
+  private void configureToolbarButton(
+      final AbstractButton button,
+      final String iconFileName,
+      final String fallbackLabel) {
+    if (iconFileName != null && !iconFileName.isBlank() && this.icons.exists(iconFileName)) {
+      button.setIcon(this.icons.icon16(iconFileName));
+      button.setText(null);
+      return;
+    }
+    button.setIcon(null);
+    button.setMargin(new Insets(0, 0, 0, 0));
+    button.setFont(button.getFont().deriveFont(Font.BOLD, 12.0f));
+    button.setText(fallbackLabel == null || fallbackLabel.isBlank() ? "?" : fallbackLabel);
   }
 
   private void applyToolbarButtonSize(final JComponent button) {
@@ -142,13 +160,26 @@ public final class ImageToolBar extends JPanel {
   }
 
   private void activateExclusive(final EditImageTool selected) {
+    this.activateExclusive(selected, false);
+  }
+
+  private void activateExclusive(final EditImageTool selected, final boolean silent) {
     for (final EditImageTool tool : this.tools) {
       if (tool != selected) {
         tool.deactivate(this.canvas);
       }
     }
-    selected.activate(this.canvas);
+    this.activeToolId = selected.id();
+    if (silent) {
+      selected.activateSilently(this.canvas);
+    } else {
+      selected.activate(this.canvas);
+    }
     this.refreshToolbarState(this.canvas);
+  }
+
+  public Optional<String> activeToolId() {
+    return Optional.ofNullable(this.activeToolId);
   }
 
   public void selectDefaultTool() {
@@ -200,6 +231,14 @@ public final class ImageToolBar extends JPanel {
   }
 
   public void activateTool(final String toolId) {
+    this.activateToolInternal(toolId, false);
+  }
+
+  public boolean activateToolSilently(final String toolId) {
+    return this.activateToolInternal(toolId, true);
+  }
+
+  private boolean activateToolInternal(final String toolId, final boolean silent) {
     for (final EditImageTool tool : this.tools) {
       if (!tool.id().equals(toolId)) {
         continue;
@@ -208,8 +247,9 @@ public final class ImageToolBar extends JPanel {
       if (button != null) {
         button.setSelected(true);
       }
-      this.activateExclusive(tool);
-      return;
+      this.activateExclusive(tool, silent);
+      return true;
     }
+    return false;
   }
 }

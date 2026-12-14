@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Window;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.prefs.Preferences;
@@ -59,6 +60,34 @@ public final class SettingsDialog {
 
   private static UIManager.LookAndFeelInfo[] installedLookAndFeels() {
     return UIManager.getInstalledLookAndFeels();
+  }
+
+  public static List<UIManager.LookAndFeelInfo> availableLookAndFeels() {
+    return List.of(installedLookAndFeels());
+  }
+
+  public static String currentLookAndFeelClassName() {
+    final javax.swing.LookAndFeel current = UIManager.getLookAndFeel();
+    return current == null ? "" : current.getClass().getName();
+  }
+
+  public static String currentLookAndFeelName() {
+    final javax.swing.LookAndFeel current = UIManager.getLookAndFeel();
+    return current == null ? "" : current.getName();
+  }
+
+  public static UIManager.LookAndFeelInfo applyAndRememberLookAndFeel(
+      final String nameOrClassName) {
+    final String query = Objects.requireNonNull(nameOrClassName, "lookAndFeel").strip();
+    final UIManager.LookAndFeelInfo matched = Arrays.stream(installedLookAndFeels())
+        .filter(info -> info.getClassName().equals(query) || info.getName().equalsIgnoreCase(query))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException(
+            "Unknown Look & Feel: " + nameOrClassName));
+    applyLookAndFeel(matched.getClassName());
+    PREFERENCES.put(LOOK_AND_FEEL_KEY, matched.getClassName());
+    updateOpenWindows();
+    return matched;
   }
 
   private static Optional<String> preferredLookAndFeelClassName() {
