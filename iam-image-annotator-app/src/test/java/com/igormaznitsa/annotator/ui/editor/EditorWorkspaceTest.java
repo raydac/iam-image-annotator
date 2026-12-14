@@ -89,6 +89,33 @@ final class EditorWorkspaceTest {
     assertFalse(workspace.hasDirtySessions());
   }
 
+  @Test
+  void replaceUpdatesSessionInPlaceWithoutChangingActivePath(@TempDir final Path tempDir) {
+    final EditorWorkspace workspace = new EditorWorkspace();
+    final AtomicInteger changes = new AtomicInteger();
+    workspace.setChangeListener(ignored -> changes.incrementAndGet());
+
+    final Path firstPath = tempDir.resolve("first.png");
+    final Path secondPath = tempDir.resolve("second.png");
+    final EditorSession first = this.session(firstPath);
+    first.markDirty();
+    final EditorSession second = this.session(secondPath);
+
+    workspace.open(first);
+    workspace.open(second);
+    assertEquals(secondPath, workspace.activePath());
+    final int changesBeforeReplace = changes.get();
+
+    final EditorSession reloadedFirst = this.session(firstPath);
+    workspace.replace(reloadedFirst);
+
+    assertEquals(secondPath, workspace.activePath());
+    assertEquals(2, workspace.allSessions().size());
+    assertEquals(reloadedFirst, workspace.allSessions().getFirst());
+    assertFalse(workspace.hasDirtySessions());
+    assertEquals(changesBeforeReplace + 1, changes.get());
+  }
+
   private EditorSession session(final Path path) {
     return EditorSession.fromImage(path, new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB));
   }

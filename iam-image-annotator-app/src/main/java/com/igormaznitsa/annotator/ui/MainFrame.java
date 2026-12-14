@@ -752,6 +752,52 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.editorTabs.selectSession(session.filePath());
   }
 
+  private void reloadPath(final Path path) {
+    final Optional<EditorSession> openSession = this.editorTabs.canvasFor(path)
+        .map(ImageCanvas::session);
+    if (openSession.isEmpty()) {
+      return;
+    }
+    if (openSession.get().isDirty() && !this.confirmDiscardChangesForReload(path)) {
+      return;
+    }
+    this.reloadSessionWithProgress(path);
+  }
+
+  private boolean confirmDiscardChangesForReload(final Path path) {
+    final int choice = JOptionPane.showConfirmDialog(
+        this,
+        "Discard unsaved changes and reload \"" + path.getFileName() + "\"?",
+        "Unsaved changes",
+        JOptionPane.OK_CANCEL_OPTION,
+        JOptionPane.WARNING_MESSAGE);
+    return choice == JOptionPane.OK_OPTION;
+  }
+
+  private void reloadSessionWithProgress(final Path path) {
+    this.statusLabel.setText("Reloading " + path.getFileName() + "...");
+    this.runWithProgress(
+        "Reloading " + path.getFileName() + "...",
+        () -> this.loadSession(path),
+        this::applyReloadedSession,
+        exception -> {
+          this.statusLabel.setText("Reload failed");
+          this.showError("Reload failed: " + exception.getMessage());
+        });
+  }
+
+  boolean applyReloadedSession(final EditorSession reloaded) {
+    if (!this.editorTabs.hasOpenTab(reloaded.filePath())) {
+      return false;
+    }
+    this.workspace.replace(reloaded);
+    final boolean replaced = this.editorTabs.replaceSession(reloaded, this.statusLabel::setText);
+    if (replaced) {
+      this.statusLabel.setText("Reloaded " + reloaded.filePath().getFileName());
+    }
+    return replaced;
+  }
+
   private EditorSession loadSession(final Path path) throws IOException {
     if (!AllowedImageFiles.isAllowed(path)) {
       throw new IOException("Unsupported file: " + path);
@@ -1159,6 +1205,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.workspace.setChangeListener(ignored -> this.onEditorStateChanged());
     this.editorTabs.setStateChangeListener(this::onTabStateChanged);
     this.editorTabs.setRevealInTreeListener(this.fileTree::reveal);
+    this.editorTabs.setReloadSessionListener(this::reloadPath);
     this.editorTabs.setSessionClosedListener(this.workspace::close);
     this.fileTree.setFileOpenListener(this::openPath);
     this.fileTree.addSelectionListener(event -> {
@@ -1264,6 +1311,10 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
 
   public boolean closeSessionWithoutPrompt(final Path path) {
     return this.editorTabs.closeSessionWithoutPrompt(path);
+  }
+
+  public boolean closeOtherSessionsWithoutPrompt(final Path keepPath) {
+    return this.editorTabs.closeOtherSessionsWithoutPrompt(keepPath);
   }
 
   public void refreshSessionCanvas(final Path path, final String statusText) {

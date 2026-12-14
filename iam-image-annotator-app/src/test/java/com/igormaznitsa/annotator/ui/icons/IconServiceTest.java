@@ -21,6 +21,8 @@ class IconServiceTest {
       "layer_arrange.png",
       "chart_curve_add.png",
       "folder_explorer.png",
+      "arrow_refresh.png",
+      "find.png",
       "cross.png",
       "folder_edit.png",
       "box_open.png",

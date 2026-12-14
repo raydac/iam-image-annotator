@@ -1,7 +1,8 @@
 package com.igormaznitsa.annotator.ui.editor;
 
-import com.igormaznitsa.annotator.api.service.EditorSession;
+import static java.util.Objects.requireNonNull;
 
+import com.igormaznitsa.annotator.api.service.EditorSession;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -38,8 +39,19 @@ public final class EditorWorkspace {
   }
 
   public EditorSession open(final EditorSession session) {
+    requireNonNull(session, "session");
     this.sessions.put(session.filePath(), session);
     this.activePath = session.filePath();
+    this.changeListener.accept(null);
+    return session;
+  }
+
+  public EditorSession replace(final EditorSession session) {
+    requireNonNull(session, "session");
+    this.sessions.put(session.filePath(), session);
+    if (this.activePath == null) {
+      this.activePath = session.filePath();
+    }
     this.changeListener.accept(null);
     return session;
   }
