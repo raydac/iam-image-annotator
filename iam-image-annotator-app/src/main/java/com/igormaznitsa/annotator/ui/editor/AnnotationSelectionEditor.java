@@ -104,6 +104,30 @@ public final class AnnotationSelectionEditor {
     };
   }
 
+  public static Optional<VertexInsertion> vertexInsertionBefore(
+      final AnnotationEntry entry,
+      final int selectedVertexIndex) {
+    return switch (entry.type()) {
+      case POLYGON -> closedChainInsertionBefore(entry.coords().points(), selectedVertexIndex);
+      case OBB -> closedChainInsertionBefore(entry.coords().corners(), selectedVertexIndex);
+      case POSE2D -> poseKeypointInsertionBefore(entry.coords(), selectedVertexIndex);
+      case RECTANGLE -> Optional.empty();
+    };
+  }
+
+  public static Optional<ShapeTransformResult> insertVerticesOnBothSidesOf(
+      final AnnotationEntry entry,
+      final int selectedVertexIndex) {
+    return switch (entry.type()) {
+      case POLYGON -> insertVerticesOnBothSidesOfClosedChain(
+          entry.coords().points(), selectedVertexIndex)
+          .map(coords -> new ShapeTransformResult(coords, AnnotationType.POLYGON));
+      case OBB -> insertVerticesOnBothSidesOfObb(entry.coords(), selectedVertexIndex);
+      case POSE2D -> insertVerticesOnBothSidesOfPose(entry.coords(), selectedVertexIndex);
+      case RECTANGLE -> Optional.empty();
+    };
+  }
+
   public static boolean canRemoveVertex(final AnnotationEntry entry, final int vertexIndex) {
     return switch (entry.type()) {
       case POLYGON -> vertexIndex >= 0
@@ -745,6 +769,80 @@ public final class AnnotationSelectionEditor {
         midpoint(current, next)));
   }
 
+  private static Optional<VertexInsertion> closedChainInsertionBefore(
+      final List<NormPoint> points,
+      final int selectedVertexIndex) {
+    if (selectedVertexIndex < 0 || selectedVertexIndex >= points.size() || points.size() < 2) {
+      return Optional.empty();
+    }
+    final NormPoint current = points.get(selectedVertexIndex);
+    final NormPoint previous =
+        points.get((selectedVertexIndex - 1 + points.size()) % points.size());
+    return Optional.of(new VertexInsertion(
+        selectedVertexIndex,
+        midpoint(previous, current)));
+  }
+
+  private static Optional<AnnotationCoords> insertVerticesOnBothSidesOfClosedChain(
+      final List<NormPoint> points,
+      final int selectedVertexIndex) {
+    final Optional<VertexInsertion> before =
+        closedChainInsertionBefore(points, selectedVertexIndex);
+    final Optional<VertexInsertion> after =
+        closedChainInsertionAfter(points, selectedVertexIndex);
+    if (before.isEmpty() || after.isEmpty()) {
+      return Optional.empty();
+    }
+    final List<NormPoint> updated = new ArrayList<>(points);
+    updated.add(selectedVertexIndex, Geometry.clampNormPoint(before.get().point()));
+    updated.add(selectedVertexIndex + 2, Geometry.clampNormPoint(after.get().point()));
+    return Optional.of(AnnotationCoords.polygon(updated));
+  }
+
+  private static Optional<ShapeTransformResult> insertVerticesOnBothSidesOfObb(
+      final AnnotationCoords coords,
+      final int selectedVertexIndex) {
+    final List<NormPoint> corners = coords.corners();
+    final Optional<VertexInsertion> before =
+        closedChainInsertionBefore(corners, selectedVertexIndex);
+    final Optional<VertexInsertion> after =
+        closedChainInsertionAfter(corners, selectedVertexIndex);
+    if (before.isEmpty() || after.isEmpty()) {
+      return Optional.empty();
+    }
+    final List<NormPoint> updated = new ArrayList<>(corners);
+    updated.add(selectedVertexIndex, Geometry.clampNormPoint(before.get().point()));
+    updated.add(selectedVertexIndex + 2, Geometry.clampNormPoint(after.get().point()));
+    if (updated.size() == 4) {
+      return Optional.of(new ShapeTransformResult(
+          AnnotationCoords.obb(ObbCorners.normalize(updated)),
+          AnnotationType.OBB));
+    }
+    return Optional.of(new ShapeTransformResult(
+        AnnotationCoords.polygon(updated),
+        AnnotationType.POLYGON));
+  }
+
+  private static Optional<ShapeTransformResult> insertVerticesOnBothSidesOfPose(
+      final AnnotationCoords coords,
+      final int selectedVertexIndex) {
+    final Optional<VertexInsertion> before =
+        poseKeypointInsertionBefore(coords, selectedVertexIndex);
+    final Optional<VertexInsertion> after =
+        poseKeypointInsertionAfter(coords, selectedVertexIndex);
+    if (before.isEmpty() || after.isEmpty()) {
+      return Optional.empty();
+    }
+    final List<NormPoint> keypoints = new ArrayList<>(coords.points());
+    final int keypointIndex = selectedVertexIndex - 4;
+    keypoints.add(keypointIndex, Geometry.clampNormPoint(before.get().point()));
+    keypoints.add(keypointIndex + 2, Geometry.clampNormPoint(after.get().point()));
+    return Optional.of(new ShapeTransformResult(
+        AnnotationCoords.pose(
+            coords.x(), coords.y(), coords.width(), coords.height(), keypoints),
+        AnnotationType.POSE2D));
+  }
+
   private static Optional<VertexInsertion> poseKeypointInsertionAfter(
       final AnnotationCoords coords,
       final int selectedVertexIndex) {
@@ -769,6 +867,32 @@ public final class AnnotationSelectionEditor {
       newPoint = NormPoint.of(Geometry.clamp01(current.x() + 0.02), current.y());
     }
     return Optional.of(new VertexInsertion(selectedVertexIndex + 1, newPoint));
+  }
+
+  private static Optional<VertexInsertion> poseKeypointInsertionBefore(
+      final AnnotationCoords coords,
+      final int selectedVertexIndex) {
+    if (selectedVertexIndex < 4) {
+      return Optional.empty();
+    }
+    final List<NormPoint> keypoints = coords.points();
+    final int keypointIndex = selectedVertexIndex - 4;
+    if (keypointIndex < 0 || keypointIndex >= keypoints.size()) {
+      return Optional.empty();
+    }
+    final NormPoint current = keypoints.get(keypointIndex);
+    final NormPoint newPoint;
+    if (keypointIndex > 0) {
+      newPoint = midpoint(keypoints.get(keypointIndex - 1), current);
+    } else if (keypoints.size() > 1) {
+      final NormPoint next = keypoints.get(1);
+      newPoint = NormPoint.of(
+          Geometry.clamp01(current.x() + (current.x() - next.x())),
+          Geometry.clamp01(current.y() + (current.y() - next.y())));
+    } else {
+      newPoint = NormPoint.of(Geometry.clamp01(current.x() - 0.02), current.y());
+    }
+    return Optional.of(new VertexInsertion(selectedVertexIndex, newPoint));
   }
 
   private static NormPoint midpoint(final NormPoint start, final NormPoint end) {

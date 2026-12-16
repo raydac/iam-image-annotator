@@ -1030,6 +1030,11 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
         this::tryRemoveSelection);
     this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0),
         "backspaceAction", this::handleBackspaceKey);
+    this.bindKey(
+        whenFocused,
+        KeyStroke.getKeyStroke(KeyEvent.VK_INSERT, KeyEvent.SHIFT_DOWN_MASK),
+        "insertVerticesBothSides",
+        this::tryInsertVerticesOnBothSidesOfSelection);
     this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_INSERT, 0), "insertVertexAfter",
         this::tryInsertVertexAfterSelection);
     this.bindKey(whenFocused, KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, 0), "zoomIn",
@@ -1085,6 +1090,13 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
       return;
     }
     VertexEditOperations.insertVertexAfterSelection(this);
+  }
+
+  private void tryInsertVerticesOnBothSidesOfSelection() {
+    if (!VertexEditOperations.canInsertVerticesOnBothSidesOfSelection(this)) {
+      return;
+    }
+    VertexEditOperations.insertVerticesOnBothSidesOfSelection(this);
   }
 
   private void handleEditorKey(final int keyCode) {

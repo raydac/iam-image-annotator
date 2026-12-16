@@ -87,8 +87,10 @@ All geometry is stored in **normalized `[0.0, 1.0]` image coordinates** (indepen
   tolerance live, `Shift+click` opens settings, `Esc` cancels.
 - **Mask color tool** — toggle and double-click any zone to change its `#RRGGBB` fill color using quick pure-color
   swatches or the Swing color chooser (with undo).
-- **Vertex controls** — **Add point** (click edge with live preview, or press `Insert` after a selected vertex) and
-  **Remove point / Delete shape** (`Delete` / `Backspace`, respecting minimum vertex counts and locked status).
+- **Vertex controls** — **Add point** (click edge with live preview, press `Insert` after a selected vertex for one
+  adjacent point, or `Shift+Insert` for points on both sides) and **Remove point / Delete shape** (`Delete` /
+  `Backspace`,
+  respecting minimum vertex counts and locked status).
 - **Canvas navigation & overlays** — viewport-anchored zoom (`+`/`-`/`0`, toolbar buttons, or `Ctrl+Wheel` /
   `Cmd+Wheel`), middle-button pan, scroll-wheel forwarding, toggleable pixel grid, toggleable class-name labels, and
   checkerboard image-boundary background.
@@ -105,6 +107,8 @@ All geometry is stored in **normalized `[0.0, 1.0]` image coordinates** (indepen
   (hidden zones are not drawn or selectable), and focus visible zones on canvas.
 - **Per-zone locking** — locks a zone against point edits, color edits, renaming, and deletion until unlocked.
 - **File Tree & Edit menu tools**:
+    - **File → Open Recent Folder** — up to five most recently opened workspace folders (stored in application
+      preferences; stale paths are removed automatically).
     - Refresh tree from disk while preserving folder expansions and selections; reveal active tab in tree; delete
       selected files/folders.
     - `Edit → Select all non annotated` — scans the opened folder (open-session aware) and selects images with zero

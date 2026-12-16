@@ -85,6 +85,8 @@ import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.event.MenuEvent;
+import javax.swing.event.MenuListener;
 import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
@@ -137,6 +139,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   private final JMenuItem selectByClassItem = new JMenuItem("Select images by class...");
   private final JMenuItem searchAllClassesItem = new JMenuItem("Search all classes");
   private final JMenuItem showJsonItem = new JMenuItem("Show JSON");
+  private final JMenu recentFoldersMenu = new JMenu("Open Recent Folder");
 
   public MainFrame() {
     super(APP_TITLE);
@@ -247,12 +250,28 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.exitItem.setAccelerator(this.exitShortcut());
     openFolder.addActionListener(event -> this.chooseFolder());
     openFile.addActionListener(event -> this.chooseFile());
+    this.recentFoldersMenu.addMenuListener(new MenuListener() {
+      @Override
+      public void menuSelected(final MenuEvent event) {
+        MainFrame.this.refreshRecentFoldersMenu();
+      }
+
+      @Override
+      public void menuDeselected(final MenuEvent event) {
+      }
+
+      @Override
+      public void menuCanceled(final MenuEvent event) {
+      }
+    });
     this.saveItem.addActionListener(event -> this.saveActive());
     this.saveAsItem.addActionListener(event -> this.saveActiveAs());
     this.saveAllItem.addActionListener(event -> this.saveAll());
     this.exportAsItem.addActionListener(event -> this.exportAs());
     this.exitItem.addActionListener(event -> this.requestExit());
     file.add(openFolder);
+    file.add(this.recentFoldersMenu);
+    this.refreshRecentFoldersMenu();
     file.add(openFile);
     file.add(this.exportAsItem);
     file.addSeparator();
@@ -448,15 +467,61 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     chooser.setDialogTitle("Open folder");
     if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
       try {
-        final Path folder = this.selectedFolder(chooser);
-        this.fileChooserFolders.rememberFolder(LastFileChooserFolder.Dialog.OPEN_FOLDER, folder);
-        this.fileTree.openFolder(folder);
-        this.treeOperations.refreshState(this);
-        this.updateMenuItems();
+        this.openWorkspaceFolder(this.selectedFolder(chooser));
       } catch (final IOException exception) {
         this.showError(exception.getMessage());
       }
     }
+  }
+
+  private void refreshRecentFoldersMenu() {
+    this.recentFoldersMenu.removeAll();
+    final List<Path> folders = RecentFoldersPreferences.recentFolders();
+    if (folders.isEmpty()) {
+      final JMenuItem empty = new JMenuItem("(No recent folders)");
+      empty.setEnabled(false);
+      this.recentFoldersMenu.add(empty);
+      return;
+    }
+    folders.forEach(folder -> {
+      final JMenuItem item = new JMenuItem(this.recentFolderMenuLabel(folder));
+      item.setToolTipText(folder.toString());
+      item.addActionListener(event -> this.openRecentFolder(folder));
+      this.recentFoldersMenu.add(item);
+    });
+  }
+
+  private String recentFolderMenuLabel(final Path folder) {
+    final Path normalized = folder.toAbsolutePath().normalize();
+    final Path parent = normalized.getParent();
+    if (parent != null && parent.getFileName() != null && normalized.getFileName() != null) {
+      return parent.getFileName() + " / " + normalized.getFileName();
+    }
+    return normalized.toString();
+  }
+
+  private void openRecentFolder(final Path folder) {
+    try {
+      this.openWorkspaceFolder(folder);
+    } catch (final IOException exception) {
+      RecentFoldersPreferences.forgetFolder(folder);
+      this.refreshRecentFoldersMenu();
+      this.showError(exception.getMessage());
+    }
+  }
+
+  private void openWorkspaceFolder(final Path folder) throws IOException {
+    if (!Files.isDirectory(folder)) {
+      RecentFoldersPreferences.forgetFolder(folder);
+      throw new IOException("Folder not found: " + folder);
+    }
+    final Path normalized = folder.toAbsolutePath().normalize();
+    this.fileTree.openFolder(normalized);
+    this.fileChooserFolders.rememberFolder(LastFileChooserFolder.Dialog.OPEN_FOLDER, normalized);
+    RecentFoldersPreferences.rememberOpenedFolder(normalized);
+    this.treeOperations.refreshState(this);
+    this.updateMenuItems();
+    this.statusLabel.setText("Opened folder " + normalized.getFileName());
   }
 
   private Path selectedFolder(final JFileChooser chooser) {
@@ -1242,10 +1307,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   }
 
   public void openFolderProgrammatically(final Path folder) throws IOException {
-    this.fileTree.openFolder(folder);
-    this.treeOperations.refreshState(this);
-    this.updateMenuItems();
-    this.statusLabel.setText("Opened folder " + folder.getFileName());
+    this.openWorkspaceFolder(folder);
   }
 
   public List<Path> treeImagePaths() {

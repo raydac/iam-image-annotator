@@ -55,6 +55,19 @@ public final class VertexEditOperations {
         .isPresent();
   }
 
+  public static boolean canInsertVerticesOnBothSidesOfSelection(final EditorPanelContext context) {
+    if (!canAddVertex(context)) {
+      return false;
+    }
+    final int vertexIndex = context.session().selectedVertexIndex().orElse(-1);
+    if (vertexIndex < 0) {
+      return false;
+    }
+    return selectedEntry(context)
+        .flatMap(entry -> AnnotationSelectionEditor.insertVerticesOnBothSidesOf(entry, vertexIndex))
+        .isPresent();
+  }
+
   public static void armAddVertex(final EditorPanelContext context) {
     if (!canAddVertex(context)) {
       context.updateStatus("Select an unlocked polygon or OBB to add points");
@@ -111,6 +124,16 @@ public final class VertexEditOperations {
   }
 
   public static boolean insertVertexAfterSelection(final EditorPanelContext context) {
+    return insertVertexAdjacentToSelection(context, false);
+  }
+
+  public static boolean insertVerticesOnBothSidesOfSelection(final EditorPanelContext context) {
+    return insertVertexAdjacentToSelection(context, true);
+  }
+
+  private static boolean insertVertexAdjacentToSelection(
+      final EditorPanelContext context,
+      final boolean bothSides) {
     final Optional<AnnotationEntry> selected = selectedEntry(context);
     if (selected.isEmpty()) {
       context.updateStatus("Select a shape first");
@@ -127,17 +150,37 @@ public final class VertexEditOperations {
     }
     final int vertexIndex = context.session().selectedVertexIndex().orElse(-1);
     if (vertexIndex < 0) {
-      context.updateStatus("Select a point handle first, then press Insert");
+      final String hint = bothSides
+          ? "Select a point handle first, then press Shift+Insert"
+          : "Select a point handle first, then press Insert";
+      context.updateStatus(hint);
       return false;
+    }
+    if (context instanceof ImageCanvas canvas) {
+      canvas.setAddVertexPending(false);
+    }
+    if (bothSides) {
+      return AnnotationSelectionEditor.insertVerticesOnBothSidesOf(entry, vertexIndex)
+          .map(result -> {
+            if (!applyShapeEdit(context, entry, result)) {
+              return false;
+            }
+            context.session().selectVertex(vertexIndex + 1);
+            context.updateStatus("Points added on both sides of handle on " + entry.id());
+            context.refreshToolbarState();
+            context.refreshDisplay();
+            return true;
+          })
+          .orElseGet(() -> {
+            context.updateStatus("Cannot add points on both sides of the selected handle");
+            return false;
+          });
     }
     final Optional<AnnotationSelectionEditor.VertexInsertion> insertion =
         AnnotationSelectionEditor.vertexInsertionAfter(entry, vertexIndex);
     if (insertion.isEmpty()) {
       context.updateStatus("Cannot add a point next to the selected handle");
       return false;
-    }
-    if (context instanceof ImageCanvas canvas) {
-      canvas.setAddVertexPending(false);
     }
     return AnnotationSelectionEditor.insertVertex(entry, insertion.get())
         .map(result -> {

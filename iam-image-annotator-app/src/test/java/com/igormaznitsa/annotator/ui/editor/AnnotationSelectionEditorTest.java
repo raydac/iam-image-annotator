@@ -74,6 +74,26 @@ class AnnotationSelectionEditorTest {
   }
 
   @Test
+  void insertsVerticesOnBothSidesOfSelectedPolygonPoint() {
+    final AnnotationEntry entry = new AnnotationEntry(
+        "cat",
+        AnnotationType.POLYGON,
+        "#ff0000",
+        AnnotationCoords.polygon(List.of(
+            NormPoint.of(0.2, 0.2),
+            NormPoint.of(0.8, 0.2),
+            NormPoint.of(0.8, 0.8),
+            NormPoint.of(0.2, 0.8))));
+    final ShapeTransformResult updated =
+        AnnotationSelectionEditor.insertVerticesOnBothSidesOf(entry, 1).orElseThrow();
+    assertEquals(6, updated.coords().points().size());
+    assertEquals(0.5, updated.coords().points().get(1).x(), 1e-9);
+    assertEquals(0.2, updated.coords().points().get(1).y(), 1e-9);
+    assertEquals(0.8, updated.coords().points().get(3).x(), 1e-9);
+    assertEquals(0.5, updated.coords().points().get(3).y(), 1e-9);
+  }
+
+  @Test
   void cannotRemoveBelowTriangle() {
     final AnnotationEntry entry = new AnnotationEntry(
         "cat",
