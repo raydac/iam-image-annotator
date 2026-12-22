@@ -304,6 +304,11 @@ final class EditorMcpEndToEndTest {
         "{\"format\":\"yolo_bounding\",\"destinationFolder\":\"" + esc(yoloOut)
             + "\",\"firstClassId\":1}")));
     assertEquals(1, exportedYolo.getAsJsonObject("detectedClassIds").get("square").getAsInt());
+    assertEquals(1, exportedYolo.get("trainImageCount").getAsInt());
+    assertEquals(0, exportedYolo.get("validationImageCount").getAsInt());
+    assertEquals(0, exportedYolo.get("validationGroupCount").getAsInt());
+    assertEquals(0, exportedYolo.get("validationTarget").getAsInt());
+    assertTrue(exportedYolo.get("splitSummary").getAsString().contains("VAL is empty"));
     assertTrue(Files.exists(yoloOut.resolve("data.yaml")));
 
     final Path segOut = tempDir.resolve("export_seg");
@@ -312,8 +317,9 @@ final class EditorMcpEndToEndTest {
     assertTrue(Files.exists(segOut.resolve("data.yaml")));
 
     final Path jsonOut = tempDir.resolve("export_json");
-    assertOk(registry.call("export_dataset", json(
+    final JsonObject exportedJson = okJson(registry.call("export_dataset", json(
         "{\"format\":\"json\",\"destinationFolder\":\"" + esc(jsonOut) + "\"}")));
+    assertFalse(exportedJson.has("splitSummary"));
     assertTrue(Files.exists(jsonOut.resolve("wand.json")));
 
     final JsonObject settings = okJson(registry.call("get_settings", json("{}")));

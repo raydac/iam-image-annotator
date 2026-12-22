@@ -252,4 +252,29 @@ public final class ImageToolBar extends JPanel {
     }
     return false;
   }
+
+  public void deactivateAllTools() {
+    for (final EditImageTool existing : this.tools) {
+      existing.deactivate(this.canvas);
+    }
+    for (final JToggleButton button : this.toolButtons.values()) {
+      button.setSelected(false);
+    }
+    this.activeToolId = null;
+    this.selectDefaultTool();
+    this.refreshToolbarState(this.canvas);
+  }
+
+  public void activateTransientTool(final EditImageTool tool) {
+    Objects.requireNonNull(tool, "tool");
+    for (final EditImageTool existing : this.tools) {
+      existing.deactivate(this.canvas);
+    }
+    for (final JToggleButton button : this.toolButtons.values()) {
+      button.setSelected(false);
+    }
+    this.activeToolId = tool.id();
+    tool.activate(this.canvas);
+    this.refreshToolbarState(this.canvas);
+  }
 }

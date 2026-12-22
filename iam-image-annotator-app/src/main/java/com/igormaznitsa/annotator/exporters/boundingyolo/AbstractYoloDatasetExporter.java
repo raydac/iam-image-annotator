@@ -36,6 +36,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
@@ -102,9 +103,18 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
       final List<Path> imageFiles,
       final Path destinationFolder,
       final Consumer<ExportProgress> progressConsumer) throws IOException {
+    this.exportWithSummary(imageFiles, destinationFolder, progressConsumer);
+  }
+
+  @Override
+  public final Optional<SplitSummary> exportWithSummary(
+      final List<Path> imageFiles,
+      final Path destinationFolder,
+      final Consumer<ExportProgress> progressConsumer) throws IOException {
     requireNonNull(imageFiles, "imageFiles");
     requireNonNull(destinationFolder, "destinationFolder");
     requireNonNull(progressConsumer, "progressConsumer");
+    this.requireEmptySplits(destinationFolder);
 
     final List<Path> candidates = this.exportableCandidates(imageFiles);
     final List<YoloRawSample> rawSamples = this.loadRawSamples(candidates, progressConsumer);
@@ -123,8 +133,10 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
         .map(sample -> sample.toYoloSample(classIds, this.perceptualHash))
         .toList();
     this.report(progressConsumer, "Splitting train and validation sets", SPLIT_PERCENT);
-    this.exportDataset(this.splitter.split(samples), classIds, destinationFolder, progressConsumer);
+    final YoloDatasetSplit split = this.splitter.split(samples);
+    this.exportDataset(split, classIds, destinationFolder, progressConsumer);
     this.report(progressConsumer, this.title + " export complete", EXPORT_END_PERCENT);
+    return Optional.of(split.summary());
   }
 
   protected abstract List<YoloRawLabel> rawLabelsOf(
@@ -178,14 +190,16 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
       return Optional.empty();
     }
 
-    final BufferedImage baseImage = source.get().baseImage();
+    final BufferedImage original = source.get().baseImage();
     final List<YoloRawLabel> labels = this.rawLabelsOf(
         source.get().document(),
-        baseImage.getWidth(),
-        baseImage.getHeight());
+        original.getWidth(),
+        original.getHeight());
     if (labels.isEmpty()) {
       return Optional.empty();
     }
+
+    final BufferedImage baseImage = this.toJpegCompatibleImage(original);
     return Optional.of(new YoloRawSample(
         imageFile,
         baseImage,
@@ -233,6 +247,21 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
     return Map.copyOf(result);
   }
 
+  private void requireEmptySplits(final Path destination) throws IOException {
+    for (final String name : List.of("images/train", "images/val", "labels/train", "labels/val")) {
+      final Path folder = destination.resolve(name);
+      if (Files.notExists(folder)) {
+        continue;
+      }
+      try (Stream<Path> entries = Files.list(folder)) {
+        if (entries.findAny().isPresent()) {
+          throw new IOException(name + " is not empty. Choose a fresh destination to avoid mixing "
+              + "old and new TRAIN/VAL files.");
+        }
+      }
+    }
+  }
+
   private void exportDataset(
       final YoloDatasetSplit split,
       final Map<String, Integer> classIds,
@@ -274,8 +303,7 @@ abstract class AbstractYoloDatasetExporter implements AnnotatedImagesExporter {
       final String imageFileName = uniqueFileName(
           this.toJpegFileName(sample.imagePath().getFileName().toString()),
           fileNameCounts);
-      this.writeJpeg(this.toJpegCompatibleImage(sample.baseImage()),
-          imageFolder.resolve(imageFileName));
+      this.writeJpeg(sample.baseImage(), imageFolder.resolve(imageFileName));
       Files.write(
           labelFolder.resolve(this.labelFileNameFor(imageFileName)),
           sample.labels().stream().map(YoloObjectLabel::labelLine).toList(),

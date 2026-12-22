@@ -3,10 +3,14 @@ package com.igormaznitsa.annotator.ui;
 import com.igormaznitsa.annotator.api.json.AnnotationJsonCodec;
 import com.igormaznitsa.annotator.api.model.AnnotationDocument;
 import com.igormaznitsa.annotator.api.model.ClassNames;
+import com.igormaznitsa.annotator.api.model.NormPoint;
 import com.igormaznitsa.annotator.api.png.AnnotatedPng;
 import com.igormaznitsa.annotator.api.service.AllowedImageFiles;
 import com.igormaznitsa.annotator.api.service.EditorSession;
+import com.igormaznitsa.annotator.api.service.ImageCropper;
+import com.igormaznitsa.annotator.api.service.ImageResizer;
 import com.igormaznitsa.annotator.exporters.api.AnnotatedImagesExporter;
+import com.igormaznitsa.annotator.exporters.api.AnnotatedImagesExporter.SplitSummary;
 import com.igormaznitsa.annotator.exporters.api.ExportProgress;
 import com.igormaznitsa.annotator.exporters.boundingyolo.BoundingYoloImageExporter;
 import com.igormaznitsa.annotator.exporters.boundingyolo.ObbYoloImageExporter;
@@ -14,6 +18,7 @@ import com.igormaznitsa.annotator.exporters.boundingyolo.SegmentYoloImageExporte
 import com.igormaznitsa.annotator.exporters.json.AnnotationJsonImageExporter;
 import com.igormaznitsa.annotator.ui.api.TreeOperationContext;
 import com.igormaznitsa.annotator.ui.component.ProgressGlassPane;
+import com.igormaznitsa.annotator.ui.dialog.ResizeImageDialog;
 import com.igormaznitsa.annotator.ui.dialog.SettingsDialog;
 import com.igormaznitsa.annotator.ui.dialog.ShowJsonDialog;
 import com.igormaznitsa.annotator.ui.editor.EditorTabbedPane;
@@ -26,6 +31,7 @@ import com.igormaznitsa.annotator.ui.operations.EditTreeOperation;
 import com.igormaznitsa.annotator.ui.operations.RefreshTreeOperation;
 import com.igormaznitsa.annotator.ui.tools.AddVertexAction;
 import com.igormaznitsa.annotator.ui.tools.ClassNameToggle;
+import com.igormaznitsa.annotator.ui.tools.CropTool;
 import com.igormaznitsa.annotator.ui.tools.GridToggle;
 import com.igormaznitsa.annotator.ui.tools.GroupLinkTool;
 import com.igormaznitsa.annotator.ui.tools.LockSelectedToggle;
@@ -139,10 +145,14 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   private final JMenuItem selectByClassItem = new JMenuItem("Select images by class...");
   private final JMenuItem searchAllClassesItem = new JMenuItem("Search all classes");
   private final JMenuItem showJsonItem = new JMenuItem("Show JSON");
+  private final JMenuItem cropItem = new JMenuItem("Crop");
+  private final JMenuItem resizeItem = new JMenuItem("Resize");
   private final JMenu recentFoldersMenu = new JMenu("Open Recent Folder");
+  private final CropTool cropTool;
 
   public MainFrame() {
     super(APP_TITLE);
+    this.cropTool = new CropTool(this::applyCropOnCanvas);
     this.setIconImage(this.icons.icon("appicon.png").getImage());
     this.editorTabs = new EditorTabbedPane(
         this.icons,
@@ -295,8 +305,13 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     final JMenuItem settings = new JMenuItem("Settings");
     settings.addActionListener(event -> SettingsDialog.show(this));
     this.showJsonItem.addActionListener(event -> this.showActiveJson());
+    this.cropItem.addActionListener(event -> this.startCropOnActiveEditor());
+    this.resizeItem.addActionListener(event -> this.startResizeOnActiveEditor());
     edit.add(this.undoItem);
     edit.add(this.redoItem);
+    edit.addSeparator();
+    edit.add(this.cropItem);
+    edit.add(this.resizeItem);
     edit.addSeparator();
     edit.add(this.selectNonAnnotatedItem);
     edit.add(this.selectByClassItem);
@@ -437,6 +452,97 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     if (canvas != null) {
       canvas.cancelActiveDrawing();
     }
+  }
+
+  private void startCropOnActiveEditor() {
+    final ImageCanvas canvas = this.editorTabs.activeCanvas();
+    final ImageToolBar toolBar = this.editorTabs.activeToolBar();
+    if (canvas == null || toolBar == null) {
+      return;
+    }
+    if (canvas.isAddVertexPending()) {
+      canvas.cancelActiveDrawing();
+    }
+    toolBar.activateTransientTool(this.cropTool);
+    canvas.requestFocusInWindow();
+  }
+
+  private void startResizeOnActiveEditor() {
+    final ImageCanvas canvas = this.editorTabs.activeCanvas();
+    final ImageToolBar toolBar = this.editorTabs.activeToolBar();
+    if (canvas == null || toolBar == null) {
+      return;
+    }
+    if (canvas.isAddVertexPending()) {
+      canvas.cancelActiveDrawing();
+    }
+    toolBar.deactivateAllTools();
+    final int imageWidth = canvas.session().baseImage().getWidth();
+    final int imageHeight = canvas.session().baseImage().getHeight();
+    final var targetSize = ResizeImageDialog.show(this, imageWidth, imageHeight);
+    if (targetSize.isEmpty()) {
+      return;
+    }
+    final int targetWidth = targetSize.get().width();
+    final int targetHeight = targetSize.get().height();
+    if (targetWidth == imageWidth && targetHeight == imageHeight) {
+      return;
+    }
+    this.applyResizeOnCanvas(canvas, targetWidth, targetHeight);
+  }
+
+  private void applyResizeOnCanvas(
+      final ImageCanvas canvas,
+      final int targetWidth,
+      final int targetHeight) {
+    final EditorSession session = canvas.session();
+    try {
+      final ImageResizer.ResizeResult result = ImageResizer.resize(
+          session.baseImage(),
+          session.document(),
+          targetWidth,
+          targetHeight);
+      session.applyResize(result.image(), result.document());
+    } catch (final IllegalArgumentException exception) {
+      JOptionPane.showMessageDialog(
+          this,
+          exception.getMessage(),
+          "Resize failed",
+          JOptionPane.ERROR_MESSAGE);
+      return;
+    }
+    canvas.revalidate();
+    canvas.repaintCanvas();
+    canvas.refreshToolbarState();
+    this.onEditorStateChanged();
+    this.statusLabel.setText(
+        "Resized to "
+            + session.baseImage().getWidth()
+            + "×"
+            + session.baseImage().getHeight());
+  }
+
+  private void applyCropOnCanvas(final ImageCanvas canvas, final NormPoint[] bounds) {
+    final EditorSession session = canvas.session();
+    final var cropResult = ImageCropper.crop(
+        session.baseImage(),
+        session.document(),
+        bounds[0],
+        bounds[1]);
+    if (cropResult.isEmpty()) {
+      canvas.updateStatus("Crop area too small");
+      return;
+    }
+    session.applyCrop(cropResult.get().image(), cropResult.get().document());
+    canvas.revalidate();
+    canvas.repaintCanvas();
+    canvas.refreshToolbarState();
+    this.onEditorStateChanged();
+    this.statusLabel.setText(
+        "Cropped to "
+            + session.baseImage().getWidth()
+            + "×"
+            + session.baseImage().getHeight());
   }
 
   @SuppressWarnings("MagicConstant")
@@ -731,11 +837,10 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
       final List<Path> imageFiles,
       final Path destinationFolder) {
     this.showProgressOverlay("Exporting annotated images...");
-    final SwingWorker<Integer, ExportProgress> worker = new SwingWorker<>() {
+    final SwingWorker<Optional<SplitSummary>, ExportProgress> worker = new SwingWorker<>() {
       @Override
-      protected Integer doInBackground() throws Exception {
-        exporter.exportImages(imageFiles, destinationFolder, this::publish);
-        return imageFiles.size();
+      protected Optional<SplitSummary> doInBackground() throws Exception {
+        return exporter.exportWithSummary(imageFiles, destinationFolder, this::publish);
       }
 
       @Override
@@ -759,14 +864,14 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   }
 
   private void completeExportTask(
-      final SwingWorker<Integer, ExportProgress> worker,
+      final SwingWorker<Optional<SplitSummary>, ExportProgress> worker,
       final AnnotatedImagesExporter exporter,
       final Path destinationFolder) {
     try {
-      worker.get();
+      final String summary = worker.get().map(split -> "\n\n" + split.description()).orElse("");
       this.hideProgressOverlay();
       this.statusLabel.setText("Exported " + exporter.title());
-      this.showInfo("Exported " + exporter.title() + " to " + destinationFolder);
+      this.showInfo("Exported " + exporter.title() + " to " + destinationFolder + summary);
     } catch (final InterruptedException exception) {
       Thread.currentThread().interrupt();
       this.hideProgressOverlay();
@@ -1441,6 +1546,8 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.selectByClassItem.setEnabled(this.fileTree.hasOpenFolder());
     this.searchAllClassesItem.setEnabled(this.canExportAs());
     this.showJsonItem.setEnabled(hasActiveEditor);
+    this.cropItem.setEnabled(hasActiveEditor);
+    this.resizeItem.setEnabled(hasActiveEditor);
   }
 
   private record SaveResult(Path source, Path target, EditorSession session) {

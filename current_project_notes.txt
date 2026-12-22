@@ -1,4 +1,7 @@
 ## 1. Implementation Progress
+- 2026-12-22: Fixed undersized YOLO validation sets across detect/OBB/segment (25-sample regression: 24/1 -> 20/5). GUI and MCP report counts, target, distinct VAL frame groups and warnings. Reject nonempty split folders. `mvn test`: 220 passed, including PNG-to-dataset tests. Condensed superseded split notes below.
+- 2026-12-22: Edit > Resize on the active editor tab: deactivates toolbar tools, `ResizeImageDialog` (width/height px, optional keep-aspect sync), OK applies `ImageResizer`/`ImageScaler` (bilinear raster + annotation remap in pixel space, groups preserved); Cancel no-op; clears undo history like crop.
+- 2026-12-22: Edit > Crop on the active editor tab: deactivates toolbar tools, `CropTool` rectangle overlay (dimmed outside region, painted in image pixel space inside zoom-scaled layer), Enter applies `ImageCropper` (pixels + annotation remap/clipping), Esc clears selection then exits back to Select; crop clears undo history. `ImageCropper` intersects rectangles, Sutherland–Hodgman clips polygons/OBB (OBB may downgrade to polygon), drops shapes fully outside crop, filters pose keypoints to visible crop, and `AnnotationDocument.restoreValidatedGroups` drops removed members and groups below `MIN_MEMBERS`.
 - 2026-12-15: File > Open Recent Folder submenu lists up to 5 persisted workspace folders (`RecentFoldersPreferences` via `java.util.prefs`); refreshed on menu open; updated whenever a folder is opened (chooser, recent entry, CLI/MCP `open_folder`).
 - 2026-12-15: Vertex Insert keyboard shortcut: `Insert` still adds one midpoint on the forward edge after the selected handle; `Shift+Insert` adds midpoints on both adjacent edges in one undo step (`AnnotationSelectionEditor.insertVerticesOnBothSidesOf`, polygon/OBB/pose keypoints).
 - 2026-12-14: Added right-click context popup menu for editor tabs in `EditorTabbedPane` with two actions: **Close all but this** (disabled when only one tab is open; closes all other tabs with a single OK/Cancel confirmation listing dirty other tabs when needed) and **Reload** (discards unsaved changes after confirmation if dirty and reloads the currently saved image from disk via `MainFrame`'s progress worker while preserving tab order, active tab selection, zoom, grid, and class-name toggles).
@@ -14,9 +17,8 @@
 - 2026-12-14: Added lightweight stdio MCP server (`--mcp`, plus optional `--headless` and `--folder <path>`) implemented directly on JSON-RPC 2.0 + Gson without third-party MCP SDKs: exposes 38 tools and 3 MCP resources covering workspace/folder/image-list/focused-image state, `list_folder_images` (marked vs non-marked images with per-image `classes[]` and `classCounts{}`), pure unannotated Base64 PNG retrieval (`get_image_png`), separate JSON zone/state inspection (`get_zones`, `get_annotations_json`), full zone/class creation/edit/replace/rename/transform/vertex/layer/Magic Wand controls, undo/redo, view/tool/settings/tree-scan/delete controls, and all YOLO/JSON exporters; added `SKILL/` folder with Agent Skills (`iam-annotator-mcp`, `iam-annotator-dataset-workflow`) and comprehensive MCP + live-Swing tests.
 - 2026-12-14: Upgraded shape edge and handle visibility over saturated/colorful backgrounds: unselected shapes & pose keypoints now render with dual-layer high-contrast black/white casing (`AnnotationColors.contrastHaloColor`), selected shapes render with black outer casing + white core + dashed vivid green (unlocked) / amber (locked) accent, and vertex handles include black+white outer rings.
 - 2026-12-14: Hardened YOLO coordinate export across bounding, OBB, and segmentation exporters: finite/non-negative-zero checks and sub-precision (`1e-6`) degenerate guards in `YoloBoundingBox.Bounds`, `[0, 1]` clamping + upfront degenerate filtering in `ObbCorners.normalizeForYolo`/`ObbYoloImageExporter`, and finite/clamping/duplicate-vertex deduplication/collinear zero-area polygon rejection in `SegmentYoloImageExporter`.
-- 2026-12-14: Hardened YOLO train/val dataset preparation: prioritized high-training-value clusters (rare strata, multi-class co-occurrence, dense multi-object scenes, unique object scales & spatial zones) for train, enforced strict train majority per class and class×variant (never cutting rare 2-image strata in half or letting `topUpValidation` steal rare strata alphabetically), reordered coverage/majority repair ahead of top-up, replaced async `getScaledInstance` in `ImagePerceptualHash` with synchronous area-averaging + precomputed separable DCT, fixed `ExporterFileNames.uniqueFileName` suffixed/case-insensitive collision overwrites, and deduplicated candidate export paths.
+- 2026-12-14: `ImagePerceptualHash` uses synchronous area-averaging + precomputed separable DCT. Export paths are deduplicated and output filenames disambiguated case-insensitively.
 - 2026-12-14: Audited and fixed UX, canvas rendering, drawing tools, and shape point manipulation: zoom-aware screen-space handle/edge hit-testing & nearest-vertex selection, crisp screen-space handles/labels/OBB badges & sub-pixel `Path2D.Double` geometry, clipped checkerboard/grid rendering, viewport-anchored zoom + Ctrl+Wheel zoom + middle-button pan, lazy drag undo checkpoints & Esc mid-drag cancel, fixed POSE2D resize wiping keypoints / `Double.MIN_VALUE` in `rotatePose` / OBB corner index jumping & concave crash / rectangle flip jitter / unclamped checkerboard hit-testing / locked-shape delete protection / case-only rename / stale drafts on tool switch / tab-switch Magic Wand popup, added polygon close-snap & Backspace undo point & add-vertex edge preview, and optimized Magic Wand sample-grid caching, primitive flood-fill queues, collinear contour compression, and linear diameter search.
-- 2026-08-01: YOLO train/val split now perceptual-hashes each object crop into class variants: near-exact crop duplicates stay in the same split, stratification uses class×variant, and rare/singleton variants prefer train (never val-only when train can hold them).
 - 2026-08-01: Edit > Search all classes scans selected tree images/folders (same expansion as export), collects unique annotation class names case-insensitively, and shows a scrollable results dialog.
 - 2026-07-28: Root `README.md` rewritten with supported features, build (`mvn package`), and start (`exec:exec` / shaded JAR) instructions.
 - 2026-07-28: YOLO segmentation export resolves segment polygons by annotation type (pose uses box quad, not keypoints); `data.yaml` includes `task: segment` and `nc`; added regression tests for rect/OBB/pose/hidden/degenerate polygons.
@@ -48,7 +50,6 @@
 - 2026-06-12: Annotation labels are class names and may repeat on the same image; editor operations target per-zone internal keys instead.
 - 2026-06-12: New shapes default to unique `class_N` labels; sticky reuse still applies for user-chosen names like `coin` when labeling multiple objects of the same class.
 - 2026-06-12: YOLO bounding export normalizes class names to `[a-z0-9_]+` by trimming, lowercasing, and replacing spaces/invalid runs with underscores.
-- 2026-06-13: YOLO bounding splitter caps validation at 20% when clusters fit (later replaced by iterative stratification on 2026-07-17).
 - 2026-06-13: Annotated PNG opening now streams only metadata and embedded base-image chunks, skipping the large display raster after `iBSE` is found.
 - 2026-06-13: File menu save actions now have host-OS menu accelerators: Save, Save as, and Save All use Command on macOS and Ctrl on Linux/Windows.
 - 2026-06-13: File menu now has Exit with host-appropriate accelerator and the same unsaved-data confirmation as window close.
@@ -77,10 +78,10 @@
 - `MainFrame` runs long open/save tasks through a `SwingWorker` plus reusable `ProgressGlassPane`; existing-open tabs are selected immediately.
 - `FileTreePanel.refresh()` rebuilds from disk while restoring expanded folder paths and still-existing selections.
 - Annotated-image exporter API lives in `exporters.api`; shared exporter helpers live in `exporters.common`; each concrete exporter keeps its implementation classes in its own `exporters.<name>` subpackage.
-- YOLO dataset exporters skip plain/unannotated images, write Ultralytics layout `images/train`, `images/val`, `labels/train`, `labels/val`, export base images as JPEG quality 95, write `data.yaml`, and use `YoloDatasetSplitter` for similarity-aware iterative stratification over class×variant crop hashes (80/20).
+- YOLO exporters skip plain/unannotated images, write JPEG quality 95 and UTF-8 labels in `images/{train,val}`, `labels/{train,val}` plus `data.yaml`. Hashes use the same white-composited base as JPEG encoding.
 - YOLO bounding export writes boxes for visible rectangles, polygons, OBBs, and pose boxes; OBB export writes visible OBB corners; segmentation export writes visible rectangles, polygons, and OBBs as polygon coordinate rows and maps pose boxes to four-corner polygons (not keypoints).
-- YOLO validation is capped at ~20% of images; whole-image near-duplicates and near-exact class-crop duplicates stay together; rare/singleton class×variant strata prefer train; val top-up only moves clusters whose strata remain represented in train.
-- Object crop pHashes are computed via `ImagePerceptualHash.hashCrop` from each label bbox during sample build; variant grouping uses similarity ≥ 0.86, while crop-based image leakage lock uses ≥ 0.95.
+- `YoloImageGroups`: 63-bit pHash distance ≤6 keeps whole frames together. Same-class crop links (≤3 bits) are preferred if size/class balance permits; crop variants (≤8 bits) guide balancing only.
+- `YoloDatasetSplitter` targets rounded 20% of eligible images, balancing class presence then instance/variant/size/zone counts. Strict TRAIN majorities per class by images and instances. Path-sorted input + fixed seed resolves ties.
 - YOLO class IDs are built from normalized export class names; source annotation labels are not rewritten.
 - `AnnotationEntry.id()` is the exported class label and is not unique; use `AnnotationEntry.key()` for selection, mutation, layer ordering, locking, visibility, and UI hit-test identity.
 - Editor view toggles use `ImageViewToggle`; canvas-only display state such as grid and class labels lives on `ImageCanvas`.
@@ -104,14 +105,14 @@
 - None.
 
 ## 5. Known Issues & Limitations
-- YOLO export may leave validation empty when every image is a distinct singleton class×variant stratum (singletons stay in train by design).
+- VAL may be small/empty for indivisible near-duplicate groups or classes in only 1–2 images. Hashes do not establish recording/subject identity; check those groups separately.
 - No changelog file is present in the project root.
 
 ## 6. Open Questions & Pending Decisions
 - None currently.
 
 ## 7. Useful References
-- Run tests: `mvn test`
+- Run `mvn test` from the root; e.g. `mvn "-Dtest=YoloDatasetSplitterTest,YoloDatasetExportTest" test`. `-pl iam-image-annotator-app` alone omits the parent required by the reactor enforcer.
 - Start app with 4 GB heap through Maven: `mvn -pl iam-image-annotator-app compile exec:exec` (uses `${java.home}/bin/java`, same JDK as Maven)
 
 ## 8. User Advice and Recommendations

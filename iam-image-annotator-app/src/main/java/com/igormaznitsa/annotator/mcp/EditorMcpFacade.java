@@ -22,6 +22,7 @@ import com.igormaznitsa.annotator.api.png.AnnotatedPng;
 import com.igormaznitsa.annotator.api.service.AllowedImageFiles;
 import com.igormaznitsa.annotator.api.service.EditorSession;
 import com.igormaznitsa.annotator.exporters.api.AnnotatedImagesExporter;
+import com.igormaznitsa.annotator.exporters.api.AnnotatedImagesExporter.SplitSummary;
 import com.igormaznitsa.annotator.exporters.boundingyolo.BoundingYoloImageExporter;
 import com.igormaznitsa.annotator.exporters.boundingyolo.ObbYoloImageExporter;
 import com.igormaznitsa.annotator.exporters.boundingyolo.SegmentYoloImageExporter;
@@ -1116,8 +1117,9 @@ public final class EditorMcpFacade {
               + " (expected yolo_bounding, yolo_obb, yolo_segment, or json)");
     };
 
-    exporter.exportImages(candidates, destination, progress -> {
-    });
+    final Optional<SplitSummary> summary =
+        exporter.exportWithSummary(candidates, destination, ignored -> {
+        });
     this.host.setStatusText("Exported " + exporter.title() + " via MCP");
 
     final JsonObject result = new JsonObject();
@@ -1125,6 +1127,13 @@ public final class EditorMcpFacade {
     result.addProperty("exporterTitle", exporter.title());
     result.addProperty("destinationFolder", destination.toString());
     result.addProperty("scannedImageCount", candidates.size());
+    summary.ifPresent(split -> {
+      result.addProperty("trainImageCount", split.trainImageCount());
+      result.addProperty("validationImageCount", split.validationImageCount());
+      result.addProperty("validationGroupCount", split.validationGroupCount());
+      result.addProperty("validationTarget", split.validationTarget());
+      result.addProperty("splitSummary", split.description());
+    });
     if (detectedClasses.get() != null) {
       final JsonObject classMap = new JsonObject();
       detectedClasses.get().entrySet().stream()

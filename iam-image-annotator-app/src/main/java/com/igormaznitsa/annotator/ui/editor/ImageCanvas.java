@@ -90,6 +90,9 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
   private static final Color GROUP_HUB_FILL = new Color(0, 195, 235);
   private static final Color GROUP_HUB_HOVER_FILL = new Color(255, 200, 60);
   private static final Color GROUP_DRAFT_COLOR = new Color(255, 220, 0);
+  private static final Color CROP_DIM_OVERLAY = new Color(0, 0, 0, 120);
+  private static final Color CROP_BORDER = new Color(255, 255, 255);
+  private static final Color CROP_BORDER_ACCENT = new Color(0, 200, 255);
   private static final double GROUP_HUB_RADIUS_SCREEN_PX = 8.0;
   private static final double GROUP_HUB_HOVER_RADIUS_SCREEN_PX = 10.0;
   private static final double GROUP_MEMBER_DOT_RADIUS_SCREEN_PX = 4.0;
@@ -812,7 +815,44 @@ public final class ImageCanvas extends JPanel implements EditorPanelContext, Scr
           imageWidth,
           imageHeight,
           selection);
+      case EditorDraft.CropRegion crop -> this.paintCropRegionPreview(
+          graphics,
+          imageWidth,
+          imageHeight,
+          crop);
     }
+  }
+
+  private void paintCropRegionPreview(
+      final Graphics2D graphics,
+      final int imageWidth,
+      final int imageHeight,
+      final EditorDraft.CropRegion crop) {
+    final NormPoint[] bounds = Geometry.rectangleFromDrag(crop.from(), crop.to());
+    final double cropLeft = min(bounds[0].x(), bounds[1].x()) * imageWidth;
+    final double cropTop = min(bounds[0].y(), bounds[1].y()) * imageHeight;
+    final double cropRight = max(bounds[0].x(), bounds[1].x()) * imageWidth;
+    final double cropBottom = max(bounds[0].y(), bounds[1].y()) * imageHeight;
+    final double cropW = cropRight - cropLeft;
+    final double cropH = cropBottom - cropTop;
+    graphics.setComposite(AlphaComposite.SrcOver);
+    graphics.setColor(CROP_DIM_OVERLAY);
+    graphics.fill(new Rectangle2D.Double(0, 0, cropLeft, imageHeight));
+    graphics.fill(new Rectangle2D.Double(cropRight, 0, imageWidth - cropRight, imageHeight));
+    graphics.fill(new Rectangle2D.Double(cropLeft, 0, cropW, cropTop));
+    graphics.fill(new Rectangle2D.Double(cropLeft, cropBottom, cropW, imageHeight - cropBottom));
+    final float outerStroke = (float) max(1.0, 2.0 / this.zoom);
+    final float innerStroke = (float) max(0.5, 1.0 / this.zoom);
+    graphics.setStroke(new BasicStroke(outerStroke));
+    graphics.setColor(CROP_BORDER);
+    graphics.draw(new Rectangle2D.Double(cropLeft, cropTop, cropW, cropH));
+    graphics.setStroke(new BasicStroke(innerStroke));
+    graphics.setColor(CROP_BORDER_ACCENT);
+    graphics.draw(new Rectangle2D.Double(
+        cropLeft + innerStroke,
+        cropTop + innerStroke,
+        max(0.0, cropW - innerStroke * 2.0),
+        max(0.0, cropH - innerStroke * 2.0)));
   }
 
   private void paintGroupSelectionHighlight(

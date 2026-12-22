@@ -607,7 +607,8 @@ public final class McpToolRegistry {
         schema()
             .enumProp("format", "Exporter format.",
                 List.of("yolo_bounding", "yolo_obb", "yolo_segment", "json"))
-            .stringProp("destinationFolder", "Destination output directory path.")
+            .stringProp("destinationFolder",
+                "Output directory. YOLO requires empty or absent train/val image and label folders.")
             .stringArrayProp("paths",
                 "Optional image/folder paths to export; defaults to tree selection, opened folder, or open images.")
             .intProp("firstClassId", "Starting class ID integer >= 0 for YOLO formats (default 0).")

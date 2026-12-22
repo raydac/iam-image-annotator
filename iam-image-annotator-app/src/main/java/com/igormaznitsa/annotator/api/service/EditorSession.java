@@ -18,7 +18,7 @@ import java.util.OptionalInt;
 
 public final class EditorSession {
 
-  private final BufferedImage baseImage;
+  private BufferedImage baseImage;
   private final AnnotationDocument document;
   private final AnnotationDocumentHistory history = new AnnotationDocumentHistory();
   private Path filePath;
@@ -169,5 +169,23 @@ public final class EditorSession {
 
   public void rekey(final Path newPath) {
     this.filePath = Objects.requireNonNull(newPath, "newPath");
+  }
+
+  public void applyCrop(final BufferedImage croppedImage,
+                        final AnnotationDocument croppedDocument) {
+    this.baseImage = Objects.requireNonNull(croppedImage, "croppedImage");
+    this.document.restore(Objects.requireNonNull(croppedDocument, "croppedDocument").snapshot());
+    this.clearSelection();
+    this.clearHistory();
+    this.markDirty();
+  }
+
+  public void applyResize(final BufferedImage resizedImage,
+                          final AnnotationDocument resizedDocument) {
+    this.baseImage = Objects.requireNonNull(resizedImage, "resizedImage");
+    this.document.restore(Objects.requireNonNull(resizedDocument, "resizedDocument").snapshot());
+    this.clearSelection();
+    this.clearHistory();
+    this.markDirty();
   }
 }

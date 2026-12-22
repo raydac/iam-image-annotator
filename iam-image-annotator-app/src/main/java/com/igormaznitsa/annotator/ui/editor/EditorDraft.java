@@ -48,4 +48,7 @@ public sealed interface EditorDraft {
       memberKeys = List.copyOf(memberKeys);
     }
   }
+
+  record CropRegion(NormPoint from, NormPoint to) implements EditorDraft {
+  }
 }

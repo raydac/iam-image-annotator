@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +29,155 @@ class YoloDatasetSplitterTest {
 
     assertEquals(8, split.train().size());
     assertEquals(2, split.validation().size());
+  }
+
+  @Test
+  void fillsValidationWhenOnlyThreeOfTwentyFiveCropsLookAlike() {
+    final List<YoloImageSample> samples = IntStream.range(0, 25)
+        .mapToObj(i -> this.sample("scene-" + i + ".png", this.distinctHash(i), 0,
+            i < 3 ? this.relatedHash(0x1111_1111_1111_1111L, i) : this.distinctHash(2000 + i)))
+        .toList();
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
+
+    assertEquals(5, split.validation().size());
+    assertEquals(20, split.train().size());
+    assertEquals(split, new YoloDatasetSplitter().split(samples.reversed()));
+  }
+
+  @Test
+  void balancesClassesEvenWhenUnrelatedScenesShareOneIdenticalCrop() {
+    final YoloObjectLabel shared = YoloObjectLabel.of(
+        "shared", 0, "0 0.4 0.4 0.4 0.4", this.largeBounds(), 0x0123_4567_89AB_CDEFL);
+    final List<YoloImageSample> samples = IntStream.range(0, 30)
+        .mapToObj(i -> {
+          final YoloImageSample scene = this.sample("scene-" + i + ".png", this.distinctHash(i),
+              1 + i % 3, this.distinctHash(1000 + i));
+          return scene.withLabels(List.of(shared, scene.labels().getFirst()));
+        })
+        .toList();
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
+
+    assertEquals(24, split.train().size());
+    assertEquals(Map.of(0, 6L, 1, 2L, 2, 2L, 3, 2L), this.classHistogram(split.validation()));
+    assertEquals(split, new YoloDatasetSplitter().split(samples.reversed()));
+  }
+
+  @Test
+  void doesNotLimitValidationToSparseScenesWhenAllCropsAreDistinct() {
+    final List<YoloImageSample> samples = IntStream.range(0, 20)
+        .mapToObj(i -> this.sceneWithDistinctObjects(i, i < 10 ? 1 : 5))
+        .toList();
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
+
+    assertEquals(4, split.validation().size());
+    assertEquals(12, split.validation().stream().mapToInt(image -> image.labels().size()).sum());
+  }
+
+  @Test
+  void representsBothClassesEvenIfCropGroupingCouldFillValidationWithJustOne() {
+    final List<YoloImageSample> samples = IntStream.range(0, 20)
+        .mapToObj(i -> this.sample("scene-" + i + ".png", this.distinctHash(i), i % 2,
+            i % 2 == 0 ? 0L : this.distinctHash(1000 + i)))
+        .toList();
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
+
+    assertEquals(Map.of(0, 2L, 1, 2L), this.classHistogram(split.validation()));
+  }
+
+  @Test
+  void keepsNearDuplicateFramesTogetherEvenWhenTheirClassesDiffer() {
+    final List<YoloImageSample> samples = new ArrayList<>();
+    for (int i = 0; i < 10; i++) {
+      samples.add(this.sample("common-" + i + ".png", this.distinctHash(i), 0,
+          this.relatedHash(0x1111_1111_1111_1111L, i)));
+      samples.add(this.sample("rare-" + i + ".png", this.distinctHash(i) ^ 3L, i + 1,
+          this.distinctHash(1000 + i)));
+    }
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
+
+    assertEquals(20, split.train().size());
+    assertTrue(split.validation().isEmpty());
+  }
+
+  @Test
+  void fitsAnIntactTwoFrameGroupInsteadOfGettingStuckAfterOneImage() {
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(this.frameGroups(1, 2, 3, 4));
+
+    assertEquals(8, split.train().size());
+    assertEquals(2, split.validation().size());
+    assertTrue(
+        split.validation().stream().allMatch(image -> image.pHash() == this.distinctHash(1)));
+  }
+
+  @Test
+  void triesFittingWholeCropGroupsBeforeSeparatingMatchingCrops() {
+    final List<YoloImageSample> samples = IntStream.range(0, 4)
+        .boxed()
+        .flatMap(group -> IntStream.rangeClosed(0, group)
+            .mapToObj(i -> this.sample("scene-" + group + "-" + i + ".png",
+                this.distinctHash(10 * group + i), 0, this.distinctHash(100 + group))))
+        .toList();
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
+
+    assertEquals(2, split.validation().size());
+    assertEquals(2, split.summary().validationGroupCount());
+    assertTrue(split.validation().stream()
+        .allMatch(image -> image.labels().getFirst().cropHash() == this.distinctHash(101)));
+  }
+
+  @Test
+  void prefersAnIndependentHoldoutOverAnEmptyValidationFolderForTwoUnequalGroups() {
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(this.frameGroups(3, 4));
+
+    assertEquals(4, split.train().size());
+    assertEquals(3, split.validation().size());
+    assertEquals(1, split.summary().validationGroupCount());
+    assertTrue(split.summary().description().contains("one near-duplicate group"));
+  }
+
+  @Test
+  void takesTheNearestIntactGroupWhenEveryGroupIsLargerThanTheTarget() {
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(this.frameGroups(3, 3, 3, 3));
+
+    assertEquals(9, split.train().size());
+    assertEquals(3, split.validation().size());
+    assertEquals(1L, split.validation().stream().map(YoloImageSample::pHash).distinct().count());
+  }
+
+  @Test
+  void keepsRepeatedCropsTogetherWhenThatStillGivesARepresentativeHoldout() {
+    final List<YoloImageSample> samples = IntStream.range(0, 20)
+        .mapToObj(i -> this.sample("image-" + i + ".png", this.distinctHash(i), 0,
+            this.distinctHash(1000 + i / 2) ^ (i % 2)))
+        .toList();
+
+    final YoloDatasetSplit split = new YoloDatasetSplitter().split(samples);
+
+    assertEquals(4, split.validation().size());
+    for (int i = 0; i < samples.size(); i += 2) {
+      assertEquals(this.splitName(split, samples.get(i)),
+          this.splitName(split, samples.get(i + 1)));
+    }
+  }
+
+  @Test
+  void doesNotCountRepeatedObjectsAsIndependentTrainingImages() {
+    final List<YoloImageSample> samples = new ArrayList<>();
+    samples.add(this.multiObjectSample("dense.png", this.distinctHash(0), 0, 20,
+        this.distinctHash(100), this.largeBounds()));
+    samples.add(this.sample("sparse.png", this.distinctHash(1), 0, this.distinctHash(101)));
+    for (int i = 2; i < 10; i++) {
+      samples.add(this.sample("rare-" + i + ".png", this.distinctHash(i), i,
+          this.distinctHash(100 + i)));
+    }
+
+    assertTrue(new YoloDatasetSplitter().split(samples).validation().isEmpty());
   }
 
   @Test
@@ -438,6 +586,24 @@ class YoloDatasetSplitterTest {
     assertEquals(2, split.validation().size());
   }
 
+  private List<YoloImageSample> frameGroups(final int... sizes) {
+    return IntStream.range(0, sizes.length)
+        .boxed()
+        .flatMap(group -> IntStream.range(0, sizes[group])
+            .mapToObj(i -> this.sample("group-" + group + "-" + i + ".png",
+                this.distinctHash(group), 0, this.distinctHash(1000 + 10 * group + i))))
+        .toList();
+  }
+
+  private YoloImageSample sceneWithDistinctObjects(final int scene, final int count) {
+    return new YoloImageSample(Path.of("scene-" + scene + ".png"),
+        new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), this.distinctHash(scene),
+        IntStream.range(0, count)
+            .mapToObj(i -> YoloObjectLabel.of("item", 0, "0 0.4 0.4 0.4 0.4",
+                this.largeBounds(), this.distinctHash(1000 + 5 * scene + i)))
+            .toList());
+  }
+
   private YoloImageSample multiObjectSample(
       final String fileName,
       final long pHash,
@@ -474,13 +640,9 @@ class YoloDatasetSplitterTest {
   }
 
   private Map<Integer, Long> classHistogram(final List<YoloImageSample> samples) {
-    final Map<Integer, Long> counts = new HashMap<>();
-    for (final YoloImageSample sample : samples) {
-      for (final Integer classId : sample.classesPresent()) {
-        counts.merge(classId, 1L, Long::sum);
-      }
-    }
-    return counts;
+    return samples.stream()
+        .flatMap(sample -> sample.classesPresent().stream())
+        .collect(Collectors.toMap(id -> id, ignored -> 1L, Long::sum));
   }
 
   private long variantFamilyOccurrences(final List<YoloImageSample> samples, final long baseCrop) {

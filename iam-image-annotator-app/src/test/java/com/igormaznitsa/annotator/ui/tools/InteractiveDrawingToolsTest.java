@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class InteractiveDrawingToolsTest {
@@ -376,6 +377,66 @@ class InteractiveDrawingToolsTest {
         graphics.dispose();
       }
     }
+  }
+
+  @Test
+  void cropToolRespectsZoomWhenMappingScreenToNormalizedCrop() {
+    final ImageCanvas canvas = this.canvas(100, 100);
+    canvas.setSize(1000, 1000);
+    canvas.setZoom(4.0);
+    final AtomicReference<NormPoint[]> captured = new AtomicReference<>();
+    final CropTool cropTool = new CropTool((target, bounds) -> captured.set(bounds));
+    cropTool.activate(canvas);
+    final int origin = 300;
+    this.press(canvas, origin + 100, origin + 100, MouseEvent.BUTTON1);
+    final NormPoint start =
+        canvas.normPointFromScreen(new java.awt.Point(origin + 100, origin + 100));
+    assertEquals(0.25, start.x(), 1e-6);
+    assertEquals(0.25, start.y(), 1e-6);
+    this.drag(canvas, origin + 300, origin + 300);
+    this.release(canvas, origin + 300, origin + 300, MouseEvent.BUTTON1);
+    assertTrue(cropTool.completeDrawing(canvas));
+    assertEquals(0.25, captured.get()[0].x(), 1e-6);
+    assertEquals(0.75, captured.get()[1].x(), 1e-6);
+  }
+
+  @Test
+  void cropToolEnterAppliesAndEscapeExitsMode() {
+    final ImageCanvas canvas = this.canvas(1000, 1000);
+    final AtomicReference<NormPoint[]> appliedBounds = new AtomicReference<>();
+    final AtomicBoolean selectActivated = new AtomicBoolean();
+    canvas.setSelectToolActivator(() -> selectActivated.set(true));
+    final CropTool cropTool = new CropTool((target, bounds) -> appliedBounds.set(bounds));
+    final RectangleTool rectangleTool = new RectangleTool();
+    rectangleTool.activate(canvas);
+    cropTool.activate(canvas);
+
+    this.press(canvas, 200, 200, MouseEvent.BUTTON1);
+    this.drag(canvas, 600, 600);
+    this.release(canvas, 600, 600, MouseEvent.BUTTON1);
+    assertTrue(cropTool.completeDrawing(canvas));
+    assertTrue(appliedBounds.get() != null);
+    assertTrue(selectActivated.get());
+  }
+
+  @Test
+  void cropToolEscapeClearsSelectionThenExitsMode() {
+    final ImageCanvas canvas = this.canvas(1000, 1000);
+    final AtomicBoolean selectActivated = new AtomicBoolean();
+    canvas.setSelectToolActivator(() -> selectActivated.set(true));
+    final CropTool cropTool = new CropTool((target, bounds) -> {
+    });
+    cropTool.activate(canvas);
+
+    this.press(canvas, 200, 200, MouseEvent.BUTTON1);
+    this.drag(canvas, 400, 400);
+    this.release(canvas, 400, 400, MouseEvent.BUTTON1);
+    assertTrue(cropTool.cancelDrawing(canvas));
+    assertFalse(canvas.hasDraft());
+
+    assertTrue(cropTool.cancelDrawing(canvas));
+    assertFalse(canvas.hasDraft());
+    assertTrue(selectActivated.get());
   }
 
   private ImageCanvas canvas(final int width, final int height) {

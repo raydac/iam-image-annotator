@@ -172,13 +172,22 @@ All three YOLO exporters generate a standard Ultralytics directory layout:
 - **Plain / unannotated images** and **hidden zones** (`visible: false`) are skipped.
 - **Class normalization**: YOLO class names are normalized to `[a-z0-9_]+` (trimmed, lowercased, spaces/invalid runs
   replaced with `_`) strictly for export — source labels stored in PNGs are never rewritten.
-- **Similarity-aware ~80/20 split (`YoloDatasetSplitter`)**:
-    - Computes perceptual hashes (DCT pHash) on both whole images and individual object crops (`class × variant`).
-    - Keeps whole-image near-duplicates and near-exact class-crop duplicates in the same split to prevent train/val
-      leakage.
-    - Prioritizes high-training-value clusters (rare strata, multi-class co-occurrence, dense scenes) for `train` and
-      enforces strict train majority per class and `class × variant` (rare singletons remain in `train`; validation may
-      be empty if every image is a distinct singleton).
+- **Reproducible ~80/20 split**: VAL targets 20% of exportable images, rounded to the nearest image (minimum target
+  of one for two or more images). For example, 25 independent images of one class normally produce 20 TRAIN and 5 VAL,
+  even if every object looks different.
+    - Whole-image near-duplicates detected by perceptual hashing stay together, even when their labels differ.
+      Matching crops are kept together when possible, but a common object alone need not tie unrelated scenes together.
+    - The splitter balances class presence across images, then considers object counts, appearance, size and position.
+      TRAIN keeps a strict majority of both images and objects for each class. A class seen in only one or two images
+      stays
+      in TRAIN. These constraints and indivisible groups can shift the ratio or leave VAL empty.
+    - The completion dialog and MCP `export_dataset` report the counts, VAL target and number of distinct VAL frame
+      groups. A single image or one group of near-duplicates cannot provide reliable metrics. Add independent annotated
+      examples if VAL is small or misses important classes. For video or repeated subjects, check that the same
+      recording
+      or subject does not appear in both splits; hashes cannot identify them reliably.
+- **Use a fresh destination**: YOLO export refuses nonempty `images/{train,val}` or `labels/{train,val}` folders so
+  files left from earlier runs cannot contaminate the new split.
 - **Filename collision protection**: duplicate filenames from nested subdirectories are automatically disambiguated
   case-insensitively.
 
