@@ -1,135 +1,58 @@
 # IAM Image Annotator
 
-[![License Apache 2.0](https://img.shields.io/badge/license-Apache%20License%202.0-green.svg)](LICENSE)
-[![Java 21+](https://img.shields.io/badge/java-21%2b-green.svg)](https://bell-sw.com/pages/downloads/#jdk-21-lts)
+**Label images for object detection and segmentation on Windows, Linux or macOS.**
 
-**IAM Image Annotator** is a desktop application for labeling images and preparing training data. You draw shapes on
-photos, keep the labels **inside the PNG file**, and export YOLO datasets or JSON when the set is ready. AI agents can
-also drive the same editor through a built-in **Model Context Protocol (MCP)** server.
+IAM saves the clean image, editable labels and a preview in **one PNG**. Send that file to a teammate
+and they can see the marked regions in any photo viewer. Reopen it in IAM to refine the shapes or
+export a YOLO dataset without drawing the labels onto the training images.
 
-Repository: [github.com/raydac/iam-image-annotator](https://github.com/raydac/iam-image-annotator)
+**[Get started](#get-started)** · [Editing tools](#editing-tools) · [Export a dataset](#export-a-dataset) ·
+[AI assistants](#connect-an-ai-assistant) · [Build from source](#build-from-source)
 
-![IAM Image Annotator window](docs/iam_image_annotator_window.jpg)
+![IAM Image Annotator showing a car with outlined bodywork, wheels and headlights, and green edit handles on the rear wing](docs/iam_image_annotator_window.jpg)
 
-The window above shows a typical session: a folder of images on the left, an open photo in the editor, and labeled
-regions with class names, colors, and edit handles.
+*The rear wing is selected. Drag the green points to refine its outline without changing the other labels.*
 
----
+## Get started
 
-## What you can do
+Check [GitHub Releases](https://github.com/raydac/iam-image-annotator/releases) for a package with Java included,
+or [build the runnable JAR](#build-from-source).
 
-- **Label images visually** with rectangles, polygons, oriented boxes, and 2D pose keypoints.
-- **Speed up tracing** with a magic-wand fill, vertex editing, shape grouping, crop, and resize.
-- **Keep work portable**: annotations travel inside the PNG, so a labeled image is still a normal picture for other
-  viewers.
-- **Export training sets** for YOLO bounding boxes, YOLO OBB, YOLO segmentation, or plain JSON.
-- **Review a folder quickly**: find unlabeled images, search by class name, and list every class used in a selection.
-- **Work with AI tools** over MCP (`--mcp` or `--mcp-http`) while the desktop editor stays open.
-- **Run on Windows, Linux, and macOS**, either with an installed JDK 21+ or from packages that bundle a Java runtime.
+- **Windows (x64)** — Extract the Windows ZIP and double-click `iamimageannotator.exe`.
+- **macOS** — Choose the `aarch64` ZIP for Apple silicon or `amd64` for Intel. Unzip it and open
+  `IamImageAnnotator.app`.
+- **Linux (x64)** — Make the AppImage executable and run it, or extract the `.tar.gz` and run `./run.sh` inside the
+  folder.
 
----
+The standalone JAR, Windows EXEs and macOS DMG require **Java 21 or newer**.
 
-## Quick start
+### Label your first image
 
-You need **JDK 21** or newer to run the JAR. Distribution packages can also bundle a compatible runtime.
+1. Choose **File → Open Folder** and double-click a PNG or JPEG in the file tree.
+2. Choose **Rectangle** and drag a box around an object, such as a wheel.
+3. Switch to **Select**, double-click the box and give it a class name, such as `wheel`.
+4. Choose **File → Save as…** and save a new PNG. This keeps your source file unchanged.
+5. Open the new PNG in a photo viewer to see the box. Reopen it in IAM to move the box or change its label.
 
-Build the runnable JAR:
+**Save** (`Ctrl+S` or `Cmd+S`) updates a PNG in place. For a JPEG such as `car.jpg`, IAM writes `car.png`
+and leaves the JPEG untouched. Keep the PNG when sharing editable work: other image editors may strip the
+embedded annotations when they resave it.
 
-```bash
-mvn clean package
-```
+## Editing tools
 
-Start the editor with a 4 GB heap:
+- **Trace an irregular object.** Click around its edge with **Polygon** and press `Enter` to close it.
+  For a region with a consistent color, click with **Magic Wand** and use the wheel to adjust tolerance.
+- **Fit a rotated object.** Draw an oriented bounding box (OBB) around a tilted object instead of including
+  the background in a larger upright box.
+- **Label an object in pieces.** If a post hides the middle of a car, outline the two visible parts separately.
+  Use **Group link** and press `Enter` to export them as one object.
+- **Review a folder.** Find images you missed with **Edit → Select all non annotated** or check every
+  `wheel` label with **Edit → Select images by class…**.
 
-```bash
-java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar
-```
+<details>
+<summary><strong>Drawing shortcuts, layers, crop and resize</strong></summary>
 
-Open a folder of images immediately:
-
-```bash
-java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar /path/to/images
-```
-
-Then:
-
-1. Open a folder with **File → Open**.
-2. Double-click an image to open it in a tab.
-3. Choose a drawing tool and mark objects; double-click a shape to set its class name.
-4. Save with **Ctrl+S** / **Cmd+S**. The labels are written into the PNG.
-5. Select images or folders in the tree and use **File → Export as…** to write a YOLO or JSON dataset.
-
-During development you can also start the GUI from Maven:
-
-```bash
-mvn -pl iam-image-annotator-app compile exec:exec
-```
-
----
-
-## Table of Contents
-
-- [What you can do](#what-you-can-do)
-- [Quick start](#quick-start)
-- [Editor Overview](#editor-overview)
-    - [Image Storage & Formats](#image-storage--formats)
-    - [Supported Shape Types](#supported-shape-types)
-    - [Drawing, Editing & Canvas Controls](#drawing-editing--canvas-controls)
-    - [Class Labels, Layers & Workspace Tools](#class-labels-layers--workspace-tools)
-- [Export Formats (`File → Export as…`)](#export-formats-file--export-as)
-    - [Format Comparison](#format-comparison)
-    - [YOLO Output Structure & Label Syntax](#yolo-output-structure--label-syntax)
-    - [Train / Validation Splitting & Normalization](#train--validation-splitting--normalization)
-    - [JSON Export](#json-export)
-- [Command-Line Interface (Picocli)](#command-line-interface-picocli)
-- [MCP Server (`--mcp` and `--mcp-http`)](#mcp-server---mcp-and---mcp-http)
-    - [Launching MCP (JAR, Maven, or Windows EXE)](#launching-mcp-jar-maven-or-windows-exe)
-    - [Image & Zone Data Model for AI](#image--zone-data-model-for-ai)
-    - [Available MCP Tools & Resources](#available-mcp-tools--resources)
-    - [Agent Skills (`SKILL/`)](#agent-skills-skill)
-- [Requirements & Build](#requirements--build)
-- [Running the Desktop GUI](#running-the-desktop-gui)
-- [Documentation](#documentation)
-- [License](#license)
-
----
-
-## Editor Overview
-
-### Image Storage & Formats
-
-| Format                             | Role                                                                                      |
-|------------------------------------|-------------------------------------------------------------------------------------------|
-| **PNG** (`*.png`)                  | Open, edit, and save in place with embedded annotations                                   |
-| **JPEG / JPG** (`*.jpg`, `*.jpeg`) | Open as source image; **Save / Save As** always write an annotated **PNG** (`<stem>.png`) |
-
-File filtering allows plain single-extension image names (multi-dot names such as `image.extra.png` are ignored by the
-file tree).
-
-When saved, annotations are stored inside the PNG using two private ancillary chunks:
-
-- **`iBSE`** — complete, lossless original base PNG image (never overwritten by rendered overlays).
-- **`iANN`** — UTF-8 JSON document describing all shapes, normalized `[0.0, 1.0]` coordinates, class names, colors, lock
-  flags, and visibility flags.
-- **Display `IDAT`** — composed preview raster so standard OS viewers and thumbnails show the annotations (hidden zones
-  render as dashed light-gray outlines; filled regions are posterized only in the preview to reduce file size while
-  keeping `iBSE` lossless).
-
-When reopening an annotated PNG, the editor decodes only `iBSE` + `iANN` (skipping the composed preview raster). Full
-binary and JSON schema specification: [docs/annotated-png-format.md](docs/annotated-png-format.md).
-
-### Supported Shape Types
-
-All geometry is stored in **normalized `[0.0, 1.0]` image coordinates** (independent of image resolution):
-
-| Shape Type (`type`) | Geometry                                             | Notes                                                                                                                              |
-|---------------------|------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| **`rectangle`**     | `{ x, y, width, height }`                            | Axis-aligned bounding box; rotating a rectangle converts it into an `obb`                                                          |
-| **`polygon`**       | `{ points: [{ x, y }, …] }`                          | Closed polygon (`>= 3` vertices); supports adding, moving, and removing vertices                                                   |
-| **`obb`**           | `{ corners: [4 × { x, y }] }`                        | Oriented bounding box; corners normalized clockwise around centroid; adding/removing a corner converts between `obb` and `polygon` |
-| **`pose2d`**        | `{ x, y, width, height, points: [{ x, y, v? }, …] }` | Bounding box (handles `0–3`) plus optional labeled keypoints (handles `4+`, visibility `v`: `0` = unlabeled, `2` = visible)        |
-
-### Drawing, Editing & Canvas Controls
+### Drawing and navigation
 
 - **Select tool** — pick shapes, drag bodies, drag individual vertices/corners, rotate via centroid handle, double-click
   to edit class name & fill color; high-contrast dual-layer black/white casing keeps edges and handles visible on
@@ -161,8 +84,10 @@ All geometry is stored in **normalized `[0.0, 1.0]` image coordinates** (indepen
 - **Undo / Redo** — full per-image checkpoint stack (`Ctrl+Z` / `Ctrl+Y` or `Cmd+Z` / `Cmd+Y`), including lazy drag
   checkpoints and `Esc` mid-drag cancel.
 
-### Class Labels, Layers & Workspace Tools
+### Labels, layers and files
 
+- The file tree shows images with a single extension. Rename `image.extra.png` to `image_extra.png` if it doesn't
+  appear.
 - **Class names** match `[A-Za-z0-9_.-]+` and may repeat on the same image (each zone is addressed internally by a
   unique `key`).
 - New shapes default to unique `class_N` names; user-chosen names (e.g., `coin`) stay sticky for subsequent shapes;
@@ -184,23 +109,43 @@ All geometry is stored in **normalized `[0.0, 1.0]` image coordinates** (indepen
 - **Safe saves & exit** — `Save`, `Save as…`, `Save All`, and exit-time unsaved-changes confirmation all run with a
   non-blocking progress overlay.
 
----
+</details>
 
-## Export Formats (`File → Export as…`)
+<details>
+<summary><strong>How the PNG stores the preview, clean image and labels</strong></summary>
 
-Select one or more images and/or folders in the file tree (folders are scanned recursively), then choose an exporter and
-destination directory.
+Standard viewers display a preview with the annotations drawn on top. Hidden regions appear as dashed
+outlines in this preview. IAM reads two additional PNG chunks to recover the editable version:
 
-### Format Comparison
+- `iBSE` holds the lossless base image without overlays.
+- `iANN` holds the JSON annotations, including shapes, groups, class names, colors, visibility and locks.
 
-| Exporter                        | MCP `format` ID | Shapes Exported (visible only)                                                         | Output Files                                                                                |
-|---------------------------------|-----------------|----------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
-| **YOLO bounding boxes dataset** | `yolo_bounding` | `rectangle`, `polygon` (bbox), `obb` (bbox), `pose2d` (bbox)                           | `images/{train,val}/*.jpg`, `labels/{train,val}/*.txt`, `data.yaml`                         |
-| **YOLO OBB dataset**            | `yolo_obb`      | `obb` (4 clockwise corners)                                                            | `images/{train,val}/*.jpg`, `labels/{train,val}/*.txt`, `data.yaml`                         |
-| **YOLO segmentation dataset**   | `yolo_segment`  | `polygon` (vertices), `obb` (4 corners), `rectangle` & `pose2d` (4-corner box polygon) | `images/{train,val}/*.jpg`, `labels/{train,val}/*.txt`, `data.yaml` (`task: segment`, `nc`) |
-| **Annotations JSON files**      | `json`          | All zones in the image (`rectangle`, `polygon`, `obb`, `pose2d`)                       | One `<stem>.json` per annotated image                                                       |
+Coordinates are relative to the image width and height, from `0` to `1`. See the
+[PNG format and JSON schema](docs/annotated-png-format.md) for rectangles, polygons, oriented boxes
+and 2D pose keypoints.
 
-### YOLO Output Structure & Label Syntax
+</details>
+
+## Export a dataset
+
+Select images or folders in the file tree, choose **File → Export as…**, then pick a format and an empty
+destination folder. IAM includes subfolders and uses the latest edits in open tabs, even before you save.
+
+| Your goal                             | Choose              | What you get                                                      |
+|---------------------------------------|---------------------|-------------------------------------------------------------------|
+| Locate each object                    | YOLO bounding boxes | An upright box around each object                                 |
+| Preserve the angle of a tilted object | YOLO OBB            | Four corners per oriented box; other shape types are skipped      |
+| Trace each object's outline           | YOLO segmentation   | A polygon per object, including linked parts                      |
+| Use the labels in your own tools      | JSON                | One file per annotated image, including groups and pose keypoints |
+
+YOLO exports include **clean JPEGs, text labels and `data.yaml`**. IAM skips hidden regions and targets
+an 80/20 training and validation split, keeping near-duplicate images together. Check the reported counts:
+a small set or a rare class may have no validation examples.
+
+<details>
+<summary><strong>Export formats, class IDs and train/validation rules</strong></summary>
+
+### YOLO files and label syntax
 
 All three YOLO exporters generate a standard Ultralytics directory layout:
 
@@ -230,7 +175,7 @@ All three YOLO exporters generate a standard Ultralytics directory layout:
 - **`firstClassId`**: configurable starting integer `>= 0` (default `0`). In the GUI, a **Confirm detected classes**
   dialog shows the exact ID → class map before writing files.
 
-### Train / Validation Splitting & Normalization
+### Training and validation split
 
 - **Open unsaved tabs** are included automatically alongside saved PNGs on disk.
 - **Plain / unannotated images** and **hidden zones** (`visible: false`) are skipped.
@@ -253,15 +198,31 @@ All three YOLO exporters generate a standard Ultralytics directory layout:
 - **Filename collision protection**: duplicate filenames from nested subdirectories are automatically disambiguated
   case-insensitively.
 
-### JSON Export
+### JSON export
 
-Writes one UTF-8 `.json` file per annotated image matching the exact `iANN` root schema (`{ "annotations": [ … ] }`)
-defined in [docs/annotated-png-format.md](docs/annotated-png-format.md). Includes open unsaved editor sessions and skips
-images with zero annotations.
+The `json` exporter writes one UTF-8 `.json` file per annotated image using the
+[embedded annotation schema](docs/annotated-png-format.md). It skips images without annotations.
+Use JSON to keep pose keypoints: YOLO detection and segmentation export only the pose box.
 
----
+</details>
 
-## Command-Line Interface (Picocli)
+## Connect an AI assistant
+
+You can use the editor on its own or connect an assistant through the **Model Context Protocol (MCP)**.
+For example, ask it to review a folder before you export:
+
+> List images that have no labels. Then show me the class names and flag possible duplicates
+> like `wheel` and `wheels`. Don’t change any files.
+
+Use `--mcp-http` to let a client connect to an open editor at `http://127.0.0.1:39271/mcp`, or `--mcp` to let the
+client start its own session over standard input and output. Add `--headless` to run without a window.
+Only connect clients you trust: they can edit images and save files.
+
+[Client setup](SKILL/README.md) · [Tool reference](SKILL/iam-annotator-mcp/reference.md) ·
+[Example workflows](SKILL/iam-annotator-dataset-workflow/examples.md)
+
+<details>
+<summary><strong>Command-line options</strong></summary>
 
 The CLI is implemented with **Picocli** (`-h`/`--help`, `-V`/`--version`, typo suggestions, exit code `2` on invalid
 arguments):
@@ -283,25 +244,12 @@ java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SN
 | `-h, --help`          | Show usage help and exit                                                                                                                                        |
 | `-V, --version`       | Print application version and exit                                                                                                                              |
 
----
+</details>
 
-## MCP Server (`--mcp` and `--mcp-http`)
+<details>
+<summary><strong>MCP configuration examples for HTTP, JAR, Maven and Windows</strong></summary>
 
-IAM Image Annotator embeds a lightweight, zero-SDK **Model Context Protocol (MCP)** server built directly on JSON-RPC
-2.0 + Gson, supporting two transports:
-
-- **Stdio (`--mcp`)** — AI client spawns the editor process and communicates over `stdin`/`stdout` (supports NDJSON and
-  `Content-Length` framing; redirects `System.out` to `System.err` before Swing init).
-- **Localhost Streamable HTTP (`--mcp-http`)** — built on JDK 21's embedded `com.sun.net.httpserver.HttpServer`,
-  strictly bound to `127.0.0.1:<port>` (default `39271`, endpoint `/mcp`, health check `/health`, DNS-rebinding `Host`/
-  `Origin` validation, `Mcp-Session-Id` lifecycle, optional `--mcp-token` Bearer auth). Launch the desktop editor
-  yourself (even the Windows GUI `.exe`) and let any AI client attach/detach to your live open window at any time.
-
-Both transports drive the live Swing GUI on the EDT without blocking modal dialogs (or run headless with `--headless`).
-
-### Launching MCP (JAR, Maven, or Windows EXE)
-
-#### 1. Localhost HTTP — Attach AI to Your Running Editor Window (`--mcp-http`)
+### Connect to a running editor over HTTP
 
 Start the desktop editor yourself via JAR, Maven, or even the Windows GUI `.exe`:
 
@@ -330,9 +278,9 @@ Then connect any Streamable HTTP MCP client (such as Cursor `.cursor/mcp.json`) 
 
 If `--mcp-token` is set, include `"headers": { "Authorization": "Bearer my-secret" }`.
 
-#### 2. Stdio — Shaded JAR (`--mcp`, cross-platform)
+### Start the JAR over stdio
 
-Build once with `mvn package`, then configure your MCP client (e.g., Cursor `.cursor/mcp.json` or Claude Desktop):
+Build once with `mvn27 package`, then configure your MCP client (e.g., Cursor `.cursor/mcp.json` or Claude Desktop):
 
 ```json
 {
@@ -352,21 +300,21 @@ Build once with `mvn package`, then configure your MCP client (e.g., Cursor `.cu
 }
 ```
 
-#### 3. Stdio — Maven (development, directly from source)
+### Start from source over stdio
 
 Compile first so Maven does not write build logs to `stdout`, then launch with the `mcp` profile (`-q -Pmcp exec:java`,
 not `exec:exec`):
 
 ```bash
-mvn -pl iam-image-annotator-app compile
-mvn -q -Pmcp -pl iam-image-annotator-app exec:java -Dmcp.args="--mcp -f /absolute/path/to/images"
+mvn27 -pl iam-image-annotator-app -am compile
+mvn27 -q -Pmcp -pl iam-image-annotator-app exec:java -Dmcp.args="--mcp -f /absolute/path/to/images"
 ```
 
 ```json
 {
   "mcpServers": {
     "iam-image-annotator": {
-      "command": "mvn",
+      "command": "mvn27",
       "cwd": "/absolute/path/to/iam-image-annotator",
       "env": { "MAVEN_OPTS": "-Xmx4g" },
       "args": [
@@ -378,10 +326,10 @@ mvn -q -Pmcp -pl iam-image-annotator-app exec:java -Dmcp.args="--mcp -f /absolut
 }
 ```
 
-#### 4. Stdio — Windows CLI EXE (`publish` profile)
+### Start the Windows console launcher over stdio
 
-Build both Windows Launch4j executables (`-Xmx4G` embedded) with `mvn -Ppublish clean install`. The same `publish`
-profile also builds the bundled-JRE archives listed in [Requirements & Build](#requirements--build):
+Build both Windows Launch4j executables with `mvn27 -Ppublish clean install`.
+Use the standalone console executable for stdio:
 
 | Executable (`iam-image-annotator-app/target/`)   | Header                                 | Purpose                                                                              |
 |--------------------------------------------------|----------------------------------------|--------------------------------------------------------------------------------------|
@@ -399,7 +347,12 @@ profile also builds the bundled-JRE archives listed in [Requirements & Build](#r
 }
 ```
 
-### Image & Zone Data Model for AI
+</details>
+
+<details>
+<summary><strong>MCP tools, resources and agent skills</strong></summary>
+
+### Images and annotations
 
 - **Pure Base64 PNG without zones (`get_image_png`)** — always returns the untouched base image (`iBSE` / raw raster,
   zero overlays) as a native MCP `image` content block (`image/png`) plus JSON metadata (`width`, `height`,
@@ -414,7 +367,7 @@ profile also builds the bundled-JRE archives listed in [Requirements & Build](#r
 
 ### Available MCP Tools & Resources
 
-The server exposes **42 tools** covering all editor operations and menu actions:
+The server exposes tools for these tasks:
 
 | Category                                    | Tools                                                                                                                                                                                                                                                                                                                                           |
 |---------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -440,32 +393,29 @@ Ready-to-use Agent Skills for operating the MCP server live in [`SKILL/`](SKILL/
 - [SKILL/iam-annotator-dataset-workflow/SKILL.md](SKILL/iam-annotator-dataset-workflow/SKILL.md) + [examples.md](SKILL/iam-annotator-dataset-workflow/examples.md) —
   Batch annotation, class auditing/renaming, Magic Wand, and YOLO/JSON export workflows.
 
----
+</details>
 
-## Requirements & Build
+## Build from source
 
-- **JDK 21** or newer
-- **Maven 3.9+**
-
-Build and run all tests (produces the shaded runnable JAR at
-`iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar`):
+Use **JDK 21+** and **Apache Maven 3.9+**. The examples use `mvn27`, the local Maven launcher for JDK 27.
+Substitute your Maven launcher if it has a different name. From the repository root, build and start the editor:
 
 ```bash
-mvn clean package
+mvn27 clean package
+java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar
 ```
 
-Run tests only:
+Append a folder or image path to the Java command to open it on startup. The build runs the tests;
+use `mvn27 test` to run them separately.
+
+<details>
+<summary><strong>Build packages for Windows, Linux and macOS</strong></summary>
+
+Use `mvn27 clean install -Ppublish` for the archives, Windows executables and macOS DMG.
+On Linux, install `appimagetool` on your `PATH` and add the `appimage` profile to build the AppImage too:
 
 ```bash
-mvn test
-```
-
-Distribution packages can bundle a compatible Java runtime, so a separate Java install is optional for those builds.
-
-Build OS distribution packages (bundled JRE archives, Windows Launch4j `.exe` files, macOS DMG, Linux AppImage):
-
-```bash
-mvn clean install -Ppublish,appimage
+mvn27 clean install -Ppublish,appimage
 ```
 
 That command writes the following artifacts under `iam-image-annotator-app/target/`:
@@ -482,50 +432,11 @@ That command writes the following artifacts under `iam-image-annotator-app/targe
 | macOS amd64 archive with JRE    | `iam-image-annotator-app-1.0.0-SNAPSHOT-macos-jdk-amd64.zip`    |
 | macOS arm64 archive with JRE    | `iam-image-annotator-app-1.0.0-SNAPSHOT-macos-jdk-aarch64.zip`  |
 
-The Windows archive with JRE contains `iamimageannotator.exe` for the desktop GUI and `iamimageannotator-cli.exe` for
-CLI/MCP stdio. Linux and macOS bundled launchers pass through CLI arguments, including `--mcp`.
+The `publish` profile downloads BellSoft JDKs and the Go toolchain for the Windows launchers on first use.
+The Windows ZIP includes `iamimageannotator.exe` for the desktop and `iamimageannotator-cli.exe` for the terminal.
 
-The `publish` profile needs network access to download BellSoft JDK images. The `appimage` profile needs `appimagetool`
-on `PATH` and the Linux JRE produced by `publish`.
-
----
-
-## Running the Desktop GUI
-
-### From Maven (development)
-
-Starts the GUI with a **4 GB** heap (`-Xmx4g`), using the same JDK as Maven:
-
-```bash
-mvn -pl iam-image-annotator-app compile exec:exec
-```
-
-### From the shaded JAR
-
-```bash
-java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar
-```
-
-Optionally pass an initial folder or image file directly:
-
-```bash
-java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar /path/to/images
-```
-
-Use a larger heap (`-Xmx8g`, etc.) when keeping many high-resolution images open simultaneously.
+</details>
 
 ---
 
-## Documentation
-
-| Document                                                     | Description                                                            |
-|--------------------------------------------------------------|------------------------------------------------------------------------|
-| [docs/README.md](docs/README.md)                             | Documentation index                                                    |
-| [docs/annotated-png-format.md](docs/annotated-png-format.md) | Embedded PNG chunk layout (`iBSE` + `iANN`) and annotation JSON schema |
-| [SKILL/README.md](SKILL/README.md)                           | Agent Skills and MCP client configuration (JAR, Maven, Windows EXE)    |
-
----
-
-## License
-
-Apache License 2.0 — see [LICENSE](LICENSE).
+[PNG format and JSON schema](docs/annotated-png-format.md) · [Apache License 2.0](LICENSE) · [Back to top](#iam-image-annotator)
