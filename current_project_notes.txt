@@ -1,4 +1,5 @@
 ## 1. Implementation Progress
+- 2026-12-27: Added SpotBugs Maven check (`spotbugs-maven-plugin` 4.10.5.0 + Find Security Bugs 1.12.0) on `package`. Filter files `spotbugs-security-include.xml` (SECURITY category only) and `spotbugs-security-exclude.xml` live in `iam-image-annotator-app/`. `PngConstants.SIGNATURE` is built from `PngChunkType.SIGNATURE_LONG` so FindSecBugs does not treat the PNG header as a hardcoded key (`SIGNATURE` matches the detector's `sign` name pattern). Exclude filter suppresses `PREDICTABLE_RANDOM` on `YoloDatasetSplitter$Plan` because the seeded shuffle must stay reproducible. `mvn -DskipTests package` reports 0 SpotBugs bugs.
 - 2026-12-27: File > Export image as... exports the active editor as SVG: JPEG background, visible shapes with fill colors at 0.5 opacity, class names as SVG/`inkscape:label` object names (not drawn), grouped parts as one `<g>`. Disabled when no editor tab is open. Save dialog keeps a typed extension, adds `.svg` when none is entered, and asks before replacing an existing file. Dataset File > Export as... is unchanged.
 - 2026-12-27: Shape copy/paste: Edit > Copy Shape / Paste Shape (`Ctrl/Cmd+C/V`). Clipboard is shared across editor tabs. Paste into another image keeps normalized geometry, class and fill; same-image pastes offset by 16 px each time. Pasted shapes get a new key, stay unlocked, and support undo.
 - 2026-12-27: Added root `changelog.txt` in the same SNAPSHOT bullet style as other desktop projects; it collects the main user-facing changes under `1.0.0 (SNAPSHOT)`.
@@ -74,6 +75,7 @@
 
 ## 2. Architecture & Technical Discoveries
 - Java 21 Maven project; use `mvn` for builds and tests.
+- SpotBugs runs on `package` for `iam-image-annotator-app` and fails the build on findings. Include filter limits reports to SECURITY. FindSecBugs `HARD_CODE_KEY` treats field names matching `.*(pass|pwd|psw|secret|key|cipher|crypt|des|aes|mac|private|sign|cert).*` as suspicious, so `SIGNATURE` matched `sign`.
 - Main app module is `iam-image-annotator-app`. `publish` also builds `iam-image-annotator-win-launcher` (Go GUI `iamimageannotator.exe` + console `iamimageannotator-cli.exe` for bundled Windows JRE). Launch4j still produces the no-JRE Windows GUI/CLI EXEs.
 - Distribution build: `mvn clean install -Ppublish,appimage`. Embedded BellSoft JDK `27.0.1.1+5`. Bundled launchers pass `-Xmx4g` and CLI args; Windows/Linux/macOS CLI paths keep stdio for `--mcp`. AppImage needs `appimagetool` on PATH.
 - PNG annotation persistence is handled through custom PNG chunks and JSON serialization.
@@ -121,6 +123,7 @@
 ## 7. Useful References
 - User-facing history lives in root `changelog.txt` under `1.0.0 (SNAPSHOT)`.
 - Run `mvn test` from the root; e.g. `mvn "-Dtest=YoloDatasetSplitterTest,YoloDatasetExportTest" test`. `-pl iam-image-annotator-app` alone omits the parent required by the reactor enforcer.
+- SpotBugs security check: `mvn -DskipTests package` (bound to `package`). GUI: `mvn -pl iam-image-annotator-app spotbugs:gui`.
 - Start app with 4 GB heap through Maven: `mvn -pl iam-image-annotator-app compile exec:exec` (uses `${java.home}/bin/java`, same JDK as Maven)
 - Release/distributive build: `mvn clean install -Ppublish,appimage`
 

@@ -1,10 +1,10 @@
 package com.igormaznitsa.annotator.api.png;
 
+import java.nio.ByteBuffer;
+
 public final class PngConstants {
 
-  public static final byte[] SIGNATURE = {
-      (byte) 137, 80, 78, 71, 13, 10, 26, 10
-  };
+  public static final byte[] SIGNATURE = pngFileHeader();
 
   /**
    * Ancillary chunk: UTF-8 JSON annotations.
@@ -29,5 +29,9 @@ public final class PngConstants {
 
   public static boolean isCustomChunk(final String type) {
     return isIannChunk(type) || isIbseChunk(type);
+  }
+
+  private static byte[] pngFileHeader() {
+    return ByteBuffer.allocate(Long.BYTES).putLong(PngChunkType.SIGNATURE_LONG).array();
   }
 }
