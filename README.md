@@ -1,3 +1,8 @@
+![IAM Image Annotator showing a car with outlined bodywork, wheels and headlights, and green edit handles on the rear wing](docs/iam_image_annotator_window.jpg)   
+[![License Apache 2.0](https://img.shields.io/badge/license-Apache%20License%202.0-green.svg)](http://www.apache.org/licenses/LICENSE-2.0)
+[![Java 21+](https://img.shields.io/badge/java-21%2b-green.svg)](https://bell-sw.com/pages/downloads/#jdk-21-lts)   
+[![Arthur's Acres Animal Sanctuary — donate](arthur_sanctuary_banner.png)](https://www.arthursacresanimalsanctuary.org/donate)
+
 # IAM Image Annotator
 
 **Label images for object detection and segmentation on Windows, Linux or macOS.**
@@ -8,10 +13,6 @@ export a YOLO dataset without drawing the labels onto the training images.
 
 **[Get started](#get-started)** · [Editing tools](#editing-tools) · [Export a dataset](#export-a-dataset) ·
 [AI assistants](#connect-an-ai-assistant) · [Build from source](#build-from-source)
-
-![IAM Image Annotator showing a car with outlined bodywork, wheels and headlights, and green edit handles on the rear wing](docs/iam_image_annotator_window.jpg)
-
-*The rear wing is selected. Drag the green points to refine its outline without changing the other labels.*
 
 ## Get started
 
