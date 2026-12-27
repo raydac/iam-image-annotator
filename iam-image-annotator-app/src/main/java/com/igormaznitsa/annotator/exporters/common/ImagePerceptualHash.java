@@ -81,7 +81,7 @@ public final class ImagePerceptualHash {
     final int[] rowBuffer = new int[width];
 
     for (int sy = 0; sy < SAMPLE_SIZE; sy++) {
-      final int yStart = clamp((sy * height) / SAMPLE_SIZE, 0, height - 1);
+      final int yStart = clamp(((long) sy * height) / SAMPLE_SIZE, 0, height - 1);
       final int yEnd = min(height, max(yStart + 1, ((sy + 1) * height) / SAMPLE_SIZE));
       final double[] binSum = new double[SAMPLE_SIZE];
       final int[] binCount = new int[SAMPLE_SIZE];
@@ -89,7 +89,7 @@ public final class ImagePerceptualHash {
       for (int y = yStart; y < yEnd; y++) {
         image.getRGB(0, y, width, 1, rowBuffer, 0, width);
         for (int sx = 0; sx < SAMPLE_SIZE; sx++) {
-          final int xStart = clamp((sx * width) / SAMPLE_SIZE, 0, width - 1);
+          final int xStart = clamp(((long) sx * width) / SAMPLE_SIZE, 0, width - 1);
           final int xEnd = min(width, max(xStart + 1, ((sx + 1) * width) / SAMPLE_SIZE));
           for (int x = xStart; x < xEnd; x++) {
             final int argb = rowBuffer[x];

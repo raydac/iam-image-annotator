@@ -68,22 +68,22 @@ final class CropPolygonClipper {
     List<double[]> output = clipEdge(
         input,
         (point, edge) -> point[0] >= edge,
-        (start, end, edge) -> intersectVertical(start, end, edge),
+        CropPolygonClipper::intersectVertical,
         left);
     output = clipEdge(
         output,
         (point, edge) -> point[0] <= edge,
-        (start, end, edge) -> intersectVertical(start, end, edge),
+        CropPolygonClipper::intersectVertical,
         right);
     output = clipEdge(
         output,
         (point, edge) -> point[1] >= edge,
-        (start, end, edge) -> intersectHorizontal(start, end, edge),
+        CropPolygonClipper::intersectHorizontal,
         top);
     output = clipEdge(
         output,
         (point, edge) -> point[1] <= edge,
-        (start, end, edge) -> intersectHorizontal(start, end, edge),
+        CropPolygonClipper::intersectHorizontal,
         bottom);
     return output;
   }

@@ -184,7 +184,7 @@ final class YoloGroupSegmentMerger {
     for (int i = 1; i < count; i++) {
       final int[] pair = closestVertexIndices(segments.get(i - 1), segments.get(i), width, height);
       if (i - 1 == 0) {
-        bridgeIndices.get(0)[0] = pair[0];
+        bridgeIndices.getFirst()[0] = pair[0];
       } else {
         bridgeIndices.get(i - 1)[1] = pair[0];
       }

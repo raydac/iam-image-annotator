@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
@@ -28,10 +29,7 @@ import javax.imageio.stream.ImageOutputStream;
 /**
  * Annotated PNG: display raster in IDAT, original base PNG in iBSE, JSON in iANN.
  */
-public final class AnnotatedPng {
-
-  private final BufferedImage baseImage;
-  private final AnnotationDocument document;
+public record AnnotatedPng(BufferedImage baseImage, AnnotationDocument document) {
 
   public AnnotatedPng(final BufferedImage baseImage, final AnnotationDocument document) {
     this.baseImage = Objects.requireNonNull(baseImage, "baseImage");
@@ -108,7 +106,7 @@ public final class AnnotatedPng {
       throw new IOException("Not a PNG file");
     }
 
-    final List<PngChunk> chunks = new java.util.ArrayList<>();
+    final List<PngChunk> chunks = new ArrayList<>();
     boolean baseImageFound = false;
     while (true) {
       final int length = data.readInt();
@@ -224,14 +222,6 @@ public final class AnnotatedPng {
       param.setCompressionQuality(0.0f);
     }
     return param;
-  }
-
-  public BufferedImage baseImage() {
-    return this.baseImage;
-  }
-
-  public AnnotationDocument document() {
-    return this.document;
   }
 
   public void write(final OutputStream output) throws IOException {

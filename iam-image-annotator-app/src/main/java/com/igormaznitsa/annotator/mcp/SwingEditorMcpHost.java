@@ -557,14 +557,12 @@ public final class SwingEditorMcpHost implements EditorMcpHost {
     }
     final Throwable error = failure.get();
     if (error != null) {
-      if (error instanceof IOException ioException) {
-        throw ioException;
-      }
-      if (error instanceof RuntimeException runtimeException) {
-        throw runtimeException;
-      }
-      if (error instanceof Error err) {
-        throw err;
+      switch (error) {
+        case IOException ioException -> throw ioException;
+        case RuntimeException runtimeException -> throw runtimeException;
+        case Error err -> throw err;
+        default -> {
+        }
       }
       throw new IllegalStateException(error.getMessage(), error);
     }

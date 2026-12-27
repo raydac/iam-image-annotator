@@ -186,7 +186,7 @@ public final class ImageToolBar extends JPanel {
     if (this.tools.isEmpty()) {
       return;
     }
-    final EditImageTool first = this.tools.get(0);
+    final EditImageTool first = this.tools.getFirst();
     final JToggleButton button = this.toolButtons.get(first);
     if (button != null) {
       button.setSelected(true);

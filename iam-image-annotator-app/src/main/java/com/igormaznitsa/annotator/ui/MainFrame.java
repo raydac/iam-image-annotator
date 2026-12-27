@@ -61,6 +61,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
@@ -671,7 +672,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
 
   private Path selectedFolder(final JFileChooser chooser) {
     final Path selected = Optional.ofNullable(chooser.getSelectedFile())
-        .map(file -> file.toPath())
+        .map(File::toPath)
         .orElseGet(() -> chooser.getCurrentDirectory().toPath());
     final Path current = chooser.getCurrentDirectory().toPath();
     if (Files.isDirectory(current)

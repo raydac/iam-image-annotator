@@ -306,11 +306,11 @@ final class MagicWandMaskContour {
   private static List<NormPoint> simplifyClosedContourFallback(final List<NormPoint> contour,
                                                                final double epsilon) {
     final List<NormPoint> open = new ArrayList<>(contour);
-    open.add(contour.get(0));
+    open.add(contour.getFirst());
     List<NormPoint> simplified = douglasPeuckerOpen(open, epsilon * 0.5);
     if (simplified.size() > 1) {
-      final NormPoint first = simplified.get(0);
-      final NormPoint last = simplified.get(simplified.size() - 1);
+      final NormPoint first = simplified.getFirst();
+      final NormPoint last = simplified.getLast();
       if (Math.abs(first.x() - last.x()) < 1e-9 && Math.abs(first.y() - last.y()) < 1e-9) {
         simplified = new ArrayList<>(simplified.subList(0, simplified.size() - 1));
       }
@@ -425,8 +425,8 @@ final class MagicWandMaskContour {
     }
     double maxDistance = 0;
     int splitIndex = 0;
-    final NormPoint start = points.get(0);
-    final NormPoint end = points.get(points.size() - 1);
+    final NormPoint start = points.getFirst();
+    final NormPoint end = points.getLast();
     for (int i = 1; i < points.size() - 1; i++) {
       final double distance = perpendicularDistance(points.get(i), start, end);
       if (distance > maxDistance) {
@@ -488,10 +488,10 @@ final class MagicWandMaskContour {
       previous = point;
     }
     if (unique.size() > 1) {
-      final NormPoint first = unique.get(0);
-      final NormPoint last = unique.get(unique.size() - 1);
+      final NormPoint first = unique.getFirst();
+      final NormPoint last = unique.getLast();
       if (Math.abs(first.x() - last.x()) < 1e-9 && Math.abs(first.y() - last.y()) < 1e-9) {
-        unique.remove(unique.size() - 1);
+        unique.removeLast();
       }
     }
     return unique;
