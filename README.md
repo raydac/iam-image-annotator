@@ -1,15 +1,76 @@
 # IAM Image Annotator
 
-Desktop Java Swing application for labeling images, storing structured annotations **inside PNG files**, exporting
-datasets for YOLO training or JSON, and collaborating with AI agents over a built-in stdio **Model Context Protocol (
-MCP)** server (`--mcp`).
+[![License Apache 2.0](https://img.shields.io/badge/license-Apache%20License%202.0-green.svg)](LICENSE)
+[![Java 21+](https://img.shields.io/badge/java-21%2b-green.svg)](https://bell-sw.com/pages/downloads/#jdk-21-lts)
+
+**IAM Image Annotator** is a desktop application for labeling images and preparing training data. You draw shapes on
+photos, keep the labels **inside the PNG file**, and export YOLO datasets or JSON when the set is ready. AI agents can
+also drive the same editor through a built-in **Model Context Protocol (MCP)** server.
 
 Repository: [github.com/raydac/iam-image-annotator](https://github.com/raydac/iam-image-annotator)
+
+![IAM Image Annotator window](docs/iam_image_annotator_window.jpg)
+
+The window above shows a typical session: a folder of images on the left, an open photo in the editor, and labeled
+regions with class names, colors, and edit handles.
+
+---
+
+## What you can do
+
+- **Label images visually** with rectangles, polygons, oriented boxes, and 2D pose keypoints.
+- **Speed up tracing** with a magic-wand fill, vertex editing, shape grouping, crop, and resize.
+- **Keep work portable**: annotations travel inside the PNG, so a labeled image is still a normal picture for other
+  viewers.
+- **Export training sets** for YOLO bounding boxes, YOLO OBB, YOLO segmentation, or plain JSON.
+- **Review a folder quickly**: find unlabeled images, search by class name, and list every class used in a selection.
+- **Work with AI tools** over MCP (`--mcp` or `--mcp-http`) while the desktop editor stays open.
+- **Run on Windows, Linux, and macOS**, either with an installed JDK 21+ or from packages that bundle a Java runtime.
+
+---
+
+## Quick start
+
+You need **JDK 21** or newer to run the JAR. Distribution packages can also bundle a compatible runtime.
+
+Build the runnable JAR:
+
+```bash
+mvn clean package
+```
+
+Start the editor with a 4 GB heap:
+
+```bash
+java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar
+```
+
+Open a folder of images immediately:
+
+```bash
+java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar /path/to/images
+```
+
+Then:
+
+1. Open a folder with **File → Open**.
+2. Double-click an image to open it in a tab.
+3. Choose a drawing tool and mark objects; double-click a shape to set its class name.
+4. Save with **Ctrl+S** / **Cmd+S**. The labels are written into the PNG.
+5. Select images or folders in the tree and use **File → Export as…** to write a YOLO or JSON dataset.
+
+During development you can also start the GUI from Maven:
+
+```bash
+mvn -pl iam-image-annotator-app compile exec:exec
+```
 
 ---
 
 ## Table of Contents
 
+- [What you can do](#what-you-can-do)
+- [Quick start](#quick-start)
 - [Editor Overview](#editor-overview)
     - [Image Storage & Formats](#image-storage--formats)
     - [Supported Shape Types](#supported-shape-types)
@@ -21,7 +82,7 @@ Repository: [github.com/raydac/iam-image-annotator](https://github.com/raydac/ia
     - [Train / Validation Splitting & Normalization](#train--validation-splitting--normalization)
     - [JSON Export](#json-export)
 - [Command-Line Interface (Picocli)](#command-line-interface-picocli)
-- [MCP Server (`--mcp`)](#mcp-server---mcp)
+- [MCP Server (`--mcp` and `--mcp-http`)](#mcp-server---mcp-and---mcp-http)
     - [Launching MCP (JAR, Maven, or Windows EXE)](#launching-mcp-jar-maven-or-windows-exe)
     - [Image & Zone Data Model for AI](#image--zone-data-model-for-ai)
     - [Available MCP Tools & Resources](#available-mcp-tools--resources)
@@ -89,8 +150,11 @@ All geometry is stored in **normalized `[0.0, 1.0]` image coordinates** (indepen
   swatches or the Swing color chooser (with undo).
 - **Vertex controls** — **Add point** (click edge with live preview, press `Insert` after a selected vertex for one
   adjacent point, or `Shift+Insert` for points on both sides) and **Remove point / Delete shape** (`Delete` /
-  `Backspace`,
-  respecting minimum vertex counts and locked status).
+  `Backspace`, respecting minimum vertex counts and locked status).
+- **Crop** (`Edit → Crop`) — drag a rectangle on the active image, press `Enter` to keep that region, or `Esc` to
+  cancel. Shapes are clipped or remapped to the new image; undo history is cleared.
+- **Resize** (`Edit → Resize`) — set a new width and height in pixels, optionally keeping the aspect ratio. The raster
+  and annotations are scaled together; undo history is cleared.
 - **Canvas navigation & overlays** — viewport-anchored zoom (`+`/`-`/`0`, toolbar buttons, or `Ctrl+Wheel` /
   `Cmd+Wheel`), middle-button pan, scroll-wheel forwarding, toggleable pixel grid, toggleable class-name labels, and
   checkerboard image-boundary background.
@@ -179,13 +243,11 @@ All three YOLO exporters generate a standard Ultralytics directory layout:
       Matching crops are kept together when possible, but a common object alone need not tie unrelated scenes together.
     - The splitter balances class presence across images, then considers object counts, appearance, size and position.
       TRAIN keeps a strict majority of both images and objects for each class. A class seen in only one or two images
-      stays
-      in TRAIN. These constraints and indivisible groups can shift the ratio or leave VAL empty.
+      stays in TRAIN. These constraints and indivisible groups can shift the ratio or leave VAL empty.
     - The completion dialog and MCP `export_dataset` report the counts, VAL target and number of distinct VAL frame
       groups. A single image or one group of near-duplicates cannot provide reliable metrics. Add independent annotated
       examples if VAL is small or misses important classes. For video or repeated subjects, check that the same
-      recording
-      or subject does not appear in both splits; hashes cannot identify them reliably.
+      recording or subject does not appear in both splits; hashes cannot identify them reliably.
 - **Use a fresh destination**: YOLO export refuses nonempty `images/{train,val}` or `labels/{train,val}` folders so
   files left from earlier runs cannot contaminate the new split.
 - **Filename collision protection**: duplicate filenames from nested subdirectories are automatically disambiguated
@@ -398,8 +460,7 @@ Run tests only:
 mvn test
 ```
 
-The application requires **JDK 21** or later. Distribution packages can also bundle a compatible Java runtime, so a
-separate Java install is optional.
+Distribution packages can bundle a compatible Java runtime, so a separate Java install is optional for those builds.
 
 Build OS distribution packages (bundled JRE archives, Windows Launch4j `.exe` files, macOS DMG, Linux AppImage):
 
