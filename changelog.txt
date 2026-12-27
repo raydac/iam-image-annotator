@@ -1,0 +1,18 @@
+1.0.0 (SNAPSHOT)
+ - Shape bodies move only with Shift+drag; a plain click or drag still selects the shape
+ - Packaged distributions for Windows, macOS and Linux, including bundled Java archives and a Linux AppImage
+ - YOLO train/val split now aims for about 20% validation images and reports the resulting counts
+ - Crop and resize the active image together with its annotations
+ - File > Open Recent Folder remembers the last workspace folders
+ - Shift+Insert adds vertices on both sides of the selected point
+ - Editor tabs can close all other tabs or reload the saved image from disk
+ - Clicking overlapping shapes selects the closest one
+ - Group link joins several shapes so they export as one YOLO object
+ - MCP server over stdio and local HTTP, plus command-line start options
+ - High-contrast outlines and handles stay visible on colorful images
+ - Edit > Search all classes lists class names from the selected images
+ - Export YOLO bounding boxes, oriented boxes, segmentation polygons, or JSON annotations
+ - JPEG images can be opened; annotated work is saved as PNG with the original image and labels inside
+ - Rectangle, polygon, oriented box, pose and magic-wand tools for drawing regions
+ - Layer visibility, locking, class-name labels and Look & Feel settings
+ - Initial desktop editor for labeling images and embedding annotations into PNG

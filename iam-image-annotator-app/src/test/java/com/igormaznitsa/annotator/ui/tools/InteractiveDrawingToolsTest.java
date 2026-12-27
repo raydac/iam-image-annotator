@@ -42,7 +42,7 @@ class InteractiveDrawingToolsTest {
   }
 
   @Test
-  void draggingShapeCommitsOneUndoCheckpointAndEscapeCancelsCleanly() {
+  void draggingShapeWithoutShiftSelectsWithoutMoving() {
     final ImageCanvas canvas = this.canvas(1000, 1000);
     final AnnotationEntry rect = canvas.session().document().create(
         "box", AnnotationType.RECTANGLE, "#FF0000", AnnotationCoords.rectangle(0.2, 0.2, 0.3, 0.3));
@@ -51,6 +51,27 @@ class InteractiveDrawingToolsTest {
 
     this.press(canvas, 350, 350, MouseEvent.BUTTON1);
     this.drag(canvas, 450, 450);
+    this.release(canvas, 450, 450, MouseEvent.BUTTON1);
+
+    assertEquals(rect.key(), canvas.selectedAnnotation().orElseThrow());
+    final AnnotationEntry afterDrag =
+        canvas.session().document().findByKey(rect.key()).orElseThrow();
+    assertEquals(0.2, afterDrag.coords().x(), 1e-6);
+    assertEquals(0.2, afterDrag.coords().y(), 1e-6);
+    assertFalse(canvas.session().canUndo());
+    assertFalse(canvas.session().isDirty());
+  }
+
+  @Test
+  void draggingShapeCommitsOneUndoCheckpointAndEscapeCancelsCleanly() {
+    final ImageCanvas canvas = this.canvas(1000, 1000);
+    final AnnotationEntry rect = canvas.session().document().create(
+        "box", AnnotationType.RECTANGLE, "#FF0000", AnnotationCoords.rectangle(0.2, 0.2, 0.3, 0.3));
+    final SelectTool selectTool = new SelectTool();
+    selectTool.activate(canvas);
+
+    this.pressShift(canvas, 350, 350);
+    this.dragShift(canvas, 450, 450);
     assertTrue(selectTool.cancelDrawing(canvas));
     final AnnotationEntry afterCancel =
         canvas.session().document().findByKey(rect.key()).orElseThrow();
@@ -58,9 +79,9 @@ class InteractiveDrawingToolsTest {
     assertFalse(canvas.session().canUndo());
     assertFalse(canvas.session().isDirty());
 
-    this.press(canvas, 350, 350, MouseEvent.BUTTON1);
-    this.drag(canvas, 450, 450);
-    this.release(canvas, 450, 450, MouseEvent.BUTTON1);
+    this.pressShift(canvas, 350, 350);
+    this.dragShift(canvas, 450, 450);
+    this.releaseShift(canvas, 450, 450);
     final AnnotationEntry afterMove =
         canvas.session().document().findByKey(rect.key()).orElseThrow();
     assertEquals(0.3, afterMove.coords().x(), 1e-6);
@@ -82,9 +103,9 @@ class InteractiveDrawingToolsTest {
     final SelectTool selectTool = new SelectTool();
     selectTool.activate(canvas);
 
-    this.press(canvas, 500, 452, MouseEvent.BUTTON1);
-    this.drag(canvas, 550, 452);
-    this.release(canvas, 550, 452, MouseEvent.BUTTON1);
+    this.pressShift(canvas, 500, 452);
+    this.dragShift(canvas, 550, 452);
+    this.releaseShift(canvas, 550, 452);
 
     final AnnotationEntry updated = canvas.session().document().findByKey(rect.key()).orElseThrow();
     assertEquals(AnnotationType.RECTANGLE, updated.type());
@@ -106,9 +127,9 @@ class InteractiveDrawingToolsTest {
     this.release(canvas, 150, 150, MouseEvent.BUTTON1);
     assertEquals(big.key(), canvas.selectedAnnotation().orElseThrow());
 
-    this.press(canvas, 500, 500, MouseEvent.BUTTON1);
-    this.drag(canvas, 550, 550);
-    this.release(canvas, 550, 550, MouseEvent.BUTTON1);
+    this.pressShift(canvas, 500, 500);
+    this.dragShift(canvas, 550, 550);
+    this.releaseShift(canvas, 550, 550);
 
     assertEquals(small.key(), canvas.selectedAnnotation().orElseThrow());
     final AnnotationEntry movedSmall =
@@ -159,9 +180,9 @@ class InteractiveDrawingToolsTest {
     final SelectTool selectTool = new SelectTool();
     selectTool.activate(canvas);
 
-    this.press(canvas, 400, 400, MouseEvent.BUTTON1);
-    this.drag(canvas, 450, 400);
-    this.release(canvas, 450, 400, MouseEvent.BUTTON1);
+    this.pressShift(canvas, 400, 400);
+    this.dragShift(canvas, 450, 400);
+    this.releaseShift(canvas, 450, 400);
 
     assertEquals(bottom.key(), canvas.selectedAnnotation().orElseThrow());
     assertEquals(
@@ -452,20 +473,70 @@ class InteractiveDrawingToolsTest {
   }
 
   private void press(final ImageCanvas canvas, final int x, final int y, final int button) {
-    final int modifiers = button == MouseEvent.BUTTON1 ? InputEvent.BUTTON1_DOWN_MASK : 0;
+    this.press(canvas, x, y, button, 0);
+  }
+
+  private void pressShift(final ImageCanvas canvas, final int x, final int y) {
+    this.press(canvas, x, y, MouseEvent.BUTTON1, InputEvent.SHIFT_DOWN_MASK);
+  }
+
+  private void press(
+      final ImageCanvas canvas,
+      final int x,
+      final int y,
+      final int button,
+      final int extraModifiers) {
+    final int modifiers =
+        (button == MouseEvent.BUTTON1 ? InputEvent.BUTTON1_DOWN_MASK : 0) | extraModifiers;
     canvas.dispatchEvent(new MouseEvent(
         canvas, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), modifiers, x, y, 1, false,
         button));
   }
 
   private void drag(final ImageCanvas canvas, final int x, final int y) {
+    this.drag(canvas, x, y, 0);
+  }
+
+  private void dragShift(final ImageCanvas canvas, final int x, final int y) {
+    this.drag(canvas, x, y, InputEvent.SHIFT_DOWN_MASK);
+  }
+
+  private void drag(final ImageCanvas canvas, final int x, final int y, final int extraModifiers) {
     canvas.dispatchEvent(new MouseEvent(
-        canvas, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), InputEvent.BUTTON1_DOWN_MASK,
-        x, y, 0, false, MouseEvent.NOBUTTON));
+        canvas,
+        MouseEvent.MOUSE_DRAGGED,
+        System.currentTimeMillis(),
+        InputEvent.BUTTON1_DOWN_MASK | extraModifiers,
+        x,
+        y,
+        0,
+        false,
+        MouseEvent.NOBUTTON));
   }
 
   private void release(final ImageCanvas canvas, final int x, final int y, final int button) {
+    this.release(canvas, x, y, button, 0);
+  }
+
+  private void releaseShift(final ImageCanvas canvas, final int x, final int y) {
+    this.release(canvas, x, y, MouseEvent.BUTTON1, InputEvent.SHIFT_DOWN_MASK);
+  }
+
+  private void release(
+      final ImageCanvas canvas,
+      final int x,
+      final int y,
+      final int button,
+      final int extraModifiers) {
     canvas.dispatchEvent(new MouseEvent(
-        canvas, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0, x, y, 1, false, button));
+        canvas,
+        MouseEvent.MOUSE_RELEASED,
+        System.currentTimeMillis(),
+        extraModifiers,
+        x,
+        y,
+        1,
+        false,
+        button));
   }
 }

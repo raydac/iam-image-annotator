@@ -43,7 +43,7 @@ public final class SelectTool extends AbstractMouseEditTool {
 
   @Override
   public String tooltip() {
-    return "Select: drag to move; double-click selected shape to edit label and fill color";
+    return "Select: Shift+drag to move; double-click selected shape to edit label and fill color";
   }
 
   @Override
@@ -163,7 +163,8 @@ public final class SelectTool extends AbstractMouseEditTool {
           final Optional<String> otherHit = this.hitDifferentAnnotation(
               context, current.key(), hitNorm, width, height, zoom);
           if (otherHit.isPresent()) {
-            this.selectAndBeginBodyDrag(context, otherHit.get(), dragNorm, width, height);
+            this.selectAndBeginBodyDrag(
+                context, otherHit.get(), dragNorm, width, height, event.isShiftDown());
             return;
           }
           context.updateStatus("Annotation is locked: " + current.id());
@@ -182,7 +183,8 @@ public final class SelectTool extends AbstractMouseEditTool {
     final Optional<AnnotationEntry> hit =
         this.resolveBodyHit(context, selected, hitNorm, width, height, zoom);
     if (hit.isPresent()) {
-      this.selectAndBeginBodyDrag(context, hit.get().key(), dragNorm, width, height);
+      this.selectAndBeginBodyDrag(
+          context, hit.get().key(), dragNorm, width, height, event.isShiftDown());
     } else {
       context.clearSelection();
       context.repaintCanvas();
@@ -248,7 +250,8 @@ public final class SelectTool extends AbstractMouseEditTool {
       final String key,
       final NormPoint norm,
       final int width,
-      final int height) {
+      final int height,
+      final boolean shiftDown) {
     final boolean alreadySelected = context.selectedAnnotation().filter(key::equals).isPresent();
     if (!alreadySelected) {
       context.selectAnnotation(key);
@@ -258,6 +261,9 @@ public final class SelectTool extends AbstractMouseEditTool {
         context.updateStatus(
             (alreadySelected ? "Annotation is locked: " : "Selected locked annotation: ")
                 + entry.id());
+        return;
+      }
+      if (!shiftDown) {
         return;
       }
       this.beginDrag(
@@ -274,6 +280,9 @@ public final class SelectTool extends AbstractMouseEditTool {
 
   private void handleDrag(final EditorPanelContext context, final MouseEvent event) {
     if (this.activeHandle == null || this.dragStartCoords == null) {
+      return;
+    }
+    if (this.activeHandle instanceof AnnotationHandle.Body && !event.isShiftDown()) {
       return;
     }
     final NormPoint norm = this.activeHandle instanceof AnnotationHandle.Rotate
@@ -407,7 +416,7 @@ public final class SelectTool extends AbstractMouseEditTool {
               .flatMap(context.session().document()::findByKey)
               .filter(entry -> !entry.locked())
               .isPresent();
-          canvas.setTransientCursor(otherUnlocked
+          canvas.setTransientCursor(otherUnlocked && event.isShiftDown()
               ? Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
               : Cursor.getDefaultCursor());
           return;
@@ -421,7 +430,7 @@ public final class SelectTool extends AbstractMouseEditTool {
     canvas.clearHoveredHandle();
     final Optional<AnnotationEntry> bodyHit =
         this.resolveBodyHit(context, selected, norm, width, height, zoom);
-    if (bodyHit.isPresent() && !bodyHit.get().locked()) {
+    if (bodyHit.isPresent() && !bodyHit.get().locked() && event.isShiftDown()) {
       canvas.setTransientCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
     } else {
       canvas.setTransientCursor(Cursor.getDefaultCursor());

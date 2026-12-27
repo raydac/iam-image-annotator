@@ -54,9 +54,10 @@ embedded annotations when they resave it.
 
 ### Drawing and navigation
 
-- **Select tool** — pick shapes, drag bodies, drag individual vertices/corners, rotate via centroid handle, double-click
-  to edit class name & fill color; high-contrast dual-layer black/white casing keeps edges and handles visible on
-  saturated backgrounds.
+- **Select tool** — pick shapes, Shift+drag a body to move it, drag individual vertices/corners, rotate via centroid
+  handle, double-click to edit class name & fill color; high-contrast dual-layer black/white casing keeps edges and
+  handles visible on saturated backgrounds. Dragging a body without Shift only selects it, so accidental moves are
+  avoided.
 - **Rectangle tool** — click-drag axis-aligned bounding boxes.
 - **Polygon tool** — click vertices with close-snap to first vertex, `Backspace` to undo the last placed point, `Enter`
   or right-click to finish, `Esc` to cancel.

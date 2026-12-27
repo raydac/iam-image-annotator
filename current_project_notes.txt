@@ -1,4 +1,6 @@
 ## 1. Implementation Progress
+- 2026-12-27: Added root `changelog.txt` in the same SNAPSHOT bullet style as other desktop projects; it collects the main user-facing changes under `1.0.0 (SNAPSHOT)`.
+- 2026-12-27: Select tool moves a shape body only on Shift+drag; click/drag without Shift still selects. Vertex and rotation handles stay unmodified. Cursor shows MOVE only while Shift is held over an unlocked body.
 - 2026-12-27: README leads with the single-PNG workflow and car screenshot, then platform choices, first label, editing, export and optional MCP. Keep technical reference in expandable sections and link directly to `docs/annotated-png-format.md`.
 - 2026-12-27: Added multi-OS distributives modeled on dcf77-soundwave: `publish` builds Launch4j GUI/CLI EXEs, macOS DMG, and bundled-JRE archives for Linux/Windows/macOS amd64/macOS aarch64; `appimage` builds Linux AppImage. Windows bundled zip includes Go GUI + CLI launchers. Packaging icons generated from existing annotator artwork (`docs/appicon.*`, `appicon.ico`). DMG file name is pinned to `${project.build.finalName}.dmg` so it matches the other artifacts. `mvn clean install -Ppublish,appimage` succeeded; Linux tar/AppImage `--help` works with bundled JRE.
 - 2026-12-22: Fixed undersized YOLO validation sets across detect/OBB/segment (25-sample regression: 24/1 -> 20/5). GUI and MCP report counts, target, distinct VAL frame groups and warnings. Reject nonempty split folders. `mvn test`: 220 passed, including PNG-to-dataset tests. Condensed superseded split notes below.
@@ -109,12 +111,12 @@
 
 ## 5. Known Issues & Limitations
 - VAL may be small/empty for indivisible near-duplicate groups or classes in only 1–2 images. Hashes do not establish recording/subject identity; check those groups separately.
-- No changelog file is present in the project root.
 
 ## 6. Open Questions & Pending Decisions
 - None currently.
 
 ## 7. Useful References
+- User-facing history lives in root `changelog.txt` under `1.0.0 (SNAPSHOT)`.
 - Run `mvn test` from the root; e.g. `mvn "-Dtest=YoloDatasetSplitterTest,YoloDatasetExportTest" test`. `-pl iam-image-annotator-app` alone omits the parent required by the reactor enforcer.
 - Start app with 4 GB heap through Maven: `mvn -pl iam-image-annotator-app compile exec:exec` (uses `${java.home}/bin/java`, same JDK as Maven)
 - Release/distributive build: `mvn clean install -Ppublish,appimage`
@@ -122,3 +124,4 @@
 ## 8. User Advice and Recommendations
 - Use `mvn` directly on this machine for builds and tests.
 - Keep project notes concise and update them during substantial development work.
+- Prefer Shift+drag for moving shapes so accidental body drags do not relocate annotations.
