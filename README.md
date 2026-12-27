@@ -82,6 +82,9 @@ embedded annotations when they resave it.
 - **Canvas navigation & overlays** — viewport-anchored zoom (`+`/`-`/`0`, toolbar buttons, or `Ctrl+Wheel` /
   `Cmd+Wheel`), middle-button pan, scroll-wheel forwarding, toggleable pixel grid, toggleable class-name labels, and
   checkerboard image-boundary background.
+- **Copy and paste** — **Edit → Copy Shape** (`Ctrl+C` / `Cmd+C`) copies the selected shape; **Edit → Paste Shape**
+  (`Ctrl+V` / `Cmd+V`) pastes it into the active editor. Pasting into another open image keeps the same relative
+  position, class name and fill color. Repeated pastes in the same image are offset so each copy stays visible.
 - **Undo / Redo** — full per-image checkpoint stack (`Ctrl+Z` / `Ctrl+Y` or `Cmd+Z` / `Cmd+Y`), including lazy drag
   checkpoints and `Esc` mid-drag cancel.
 

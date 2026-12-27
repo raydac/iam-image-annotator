@@ -1,4 +1,5 @@
 ## 1. Implementation Progress
+- 2026-12-27: Shape copy/paste: Edit > Copy Shape / Paste Shape (`Ctrl/Cmd+C/V`). Clipboard is shared across editor tabs. Paste into another image keeps normalized geometry, class and fill; same-image pastes offset by 16 px each time. Pasted shapes get a new key, stay unlocked, and support undo.
 - 2026-12-27: Added root `changelog.txt` in the same SNAPSHOT bullet style as other desktop projects; it collects the main user-facing changes under `1.0.0 (SNAPSHOT)`.
 - 2026-12-27: Select tool moves a shape body only on Shift+drag; click/drag without Shift still selects. Vertex and rotation handles stay unmodified. Cursor shows MOVE only while Shift is held over an unlocked body.
 - 2026-12-27: README leads with the single-PNG workflow and car screenshot, then platform choices, first label, editing, export and optional MCP. Keep technical reference in expandable sections and link directly to `docs/annotated-png-format.md`.
@@ -125,3 +126,4 @@
 - Use `mvn` directly on this machine for builds and tests.
 - Keep project notes concise and update them during substantial development work.
 - Prefer Shift+drag for moving shapes so accidental body drags do not relocate annotations.
+- Copy/paste shapes with Ctrl/Cmd+C and Ctrl/Cmd+V; paste works across open editor tabs.

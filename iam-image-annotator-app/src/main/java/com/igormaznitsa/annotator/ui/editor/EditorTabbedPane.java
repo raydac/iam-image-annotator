@@ -294,7 +294,10 @@ public final class EditorTabbedPane extends JTabbedPane {
       canvas.setZoom(previousCanvas.zoom());
     }
     final ImageToolBar toolBar = this.toolBarFactory.create(canvas, this.frame);
-    canvas.setSelectionListener(toolBar::refreshToolbarState);
+    canvas.setSelectionListener(() -> {
+      toolBar.refreshToolbarState();
+      this.notifyStateChanged();
+    });
     canvas.setSelectToolActivator(() -> toolBar.activateTool("select"));
     canvas.addFocusListener(new FocusAdapter() {
       @Override

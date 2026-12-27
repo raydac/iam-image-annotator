@@ -25,6 +25,8 @@ import com.igormaznitsa.annotator.ui.editor.EditorTabbedPane;
 import com.igormaznitsa.annotator.ui.editor.EditorWorkspace;
 import com.igormaznitsa.annotator.ui.editor.ImageCanvas;
 import com.igormaznitsa.annotator.ui.editor.ImageToolBar;
+import com.igormaznitsa.annotator.ui.editor.ShapeClipboard;
+import com.igormaznitsa.annotator.ui.editor.ShapeClipboardOperations;
 import com.igormaznitsa.annotator.ui.icons.IconService;
 import com.igormaznitsa.annotator.ui.operations.DeleteTreeOperation;
 import com.igormaznitsa.annotator.ui.operations.EditTreeOperation;
@@ -49,6 +51,7 @@ import com.igormaznitsa.annotator.ui.tree.TreeOperationBar;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
@@ -95,6 +98,7 @@ import javax.swing.event.MenuEvent;
 import javax.swing.event.MenuListener;
 import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.text.JTextComponent;
 
 public final class MainFrame extends JFrame implements TreeOperationContext {
 
@@ -130,6 +134,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   private final List<com.igormaznitsa.annotator.ui.api.ImageViewToggle> viewToggles =
       List.of(new GridToggle(), new ClassNameToggle());
   private final EditorTabbedPane editorTabs;
+  private final ShapeClipboard shapeClipboard = new ShapeClipboard();
   private final ProgressGlassPane progressGlassPane = new ProgressGlassPane();
   private final JLabel statusLabel = new JLabel("Ready");
   private int progressTaskCount;
@@ -141,6 +146,8 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   private final JMenuItem exitItem = new JMenuItem("Exit");
   private final JMenuItem undoItem = new JMenuItem("Undo");
   private final JMenuItem redoItem = new JMenuItem("Redo");
+  private final JMenuItem copyShapeItem = new JMenuItem("Copy Shape");
+  private final JMenuItem pasteShapeItem = new JMenuItem("Paste Shape");
   private final JMenuItem selectNonAnnotatedItem = new JMenuItem("Select all non annotated");
   private final JMenuItem selectByClassItem = new JMenuItem("Select images by class...");
   private final JMenuItem searchAllClassesItem = new JMenuItem("Search all classes");
@@ -297,8 +304,12 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     final JMenu edit = new JMenu("Edit");
     this.undoItem.setAccelerator(this.menuShortcut(KeyEvent.VK_Z));
     this.redoItem.setAccelerator(this.menuShortcut(KeyEvent.VK_Y));
+    this.copyShapeItem.setAccelerator(this.menuShortcut(KeyEvent.VK_C));
+    this.pasteShapeItem.setAccelerator(this.menuShortcut(KeyEvent.VK_V));
     this.undoItem.addActionListener(event -> this.undoActive());
     this.redoItem.addActionListener(event -> this.redoActive());
+    this.copyShapeItem.addActionListener(event -> this.copyActiveShape());
+    this.pasteShapeItem.addActionListener(event -> this.pasteShapeIntoActiveEditor());
     this.selectNonAnnotatedItem.addActionListener(event -> this.selectNonAnnotatedImages());
     this.selectByClassItem.addActionListener(event -> this.selectImagesByClass());
     this.searchAllClassesItem.addActionListener(event -> this.searchAllClasses());
@@ -309,6 +320,9 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.resizeItem.addActionListener(event -> this.startResizeOnActiveEditor());
     edit.add(this.undoItem);
     edit.add(this.redoItem);
+    edit.addSeparator();
+    edit.add(this.copyShapeItem);
+    edit.add(this.pasteShapeItem);
     edit.addSeparator();
     edit.add(this.cropItem);
     edit.add(this.resizeItem);
@@ -426,6 +440,8 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     final int when = JRootPane.WHEN_IN_FOCUSED_WINDOW;
     root.getInputMap(when).put(this.menuShortcut(KeyEvent.VK_Z), "undo");
     root.getInputMap(when).put(this.menuShortcut(KeyEvent.VK_Y), "redo");
+    root.getInputMap(when).put(this.menuShortcut(KeyEvent.VK_C), "copyShape");
+    root.getInputMap(when).put(this.menuShortcut(KeyEvent.VK_V), "pasteShape");
     root.getInputMap(when).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancelDrawing");
     root.getActionMap().put("undo", new AbstractAction() {
       @Override
@@ -437,6 +453,22 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
       @Override
       public void actionPerformed(final java.awt.event.ActionEvent event) {
         MainFrame.this.redoActive();
+      }
+    });
+    root.getActionMap().put("copyShape", new AbstractAction() {
+      @Override
+      public void actionPerformed(final java.awt.event.ActionEvent event) {
+        if (!MainFrame.this.textComponentHasFocus()) {
+          MainFrame.this.copyActiveShape();
+        }
+      }
+    });
+    root.getActionMap().put("pasteShape", new AbstractAction() {
+      @Override
+      public void actionPerformed(final java.awt.event.ActionEvent event) {
+        if (!MainFrame.this.textComponentHasFocus()) {
+          MainFrame.this.pasteShapeIntoActiveEditor();
+        }
       }
     });
     root.getActionMap().put("cancelDrawing", new AbstractAction() {
@@ -1150,6 +1182,40 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.updateMenuItems();
   }
 
+  private void copyActiveShape() {
+    if (this.textComponentHasFocus()) {
+      return;
+    }
+    final ImageCanvas canvas = this.editorTabs.activeCanvas();
+    if (canvas == null) {
+      return;
+    }
+    ShapeClipboardOperations.copySelected(this.shapeClipboard, canvas);
+    this.updateMenuItems();
+  }
+
+  private void pasteShapeIntoActiveEditor() {
+    if (this.textComponentHasFocus()) {
+      return;
+    }
+    final ImageCanvas canvas = this.editorTabs.activeCanvas();
+    if (canvas == null) {
+      return;
+    }
+    if (canvas.isAddVertexPending() || canvas.hasDraft()) {
+      canvas.cancelActiveDrawing();
+    }
+    if (ShapeClipboardOperations.paste(this.shapeClipboard, canvas).isPresent()) {
+      canvas.requestFocusInWindow();
+      this.onEditorStateChanged();
+    }
+  }
+
+  private boolean textComponentHasFocus() {
+    return KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+        instanceof JTextComponent;
+  }
+
   private void undoActive() {
     final ImageCanvas canvas = this.editorTabs.activeCanvas();
     if (canvas == null) {
@@ -1542,6 +1608,9 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.exportAsItem.setEnabled(this.canExportAs());
     this.undoItem.setEnabled(hasActiveEditor && canvas.session().canUndo());
     this.redoItem.setEnabled(hasActiveEditor && canvas.session().canRedo());
+    this.copyShapeItem.setEnabled(hasActiveEditor && ShapeClipboardOperations.canCopy(canvas));
+    this.pasteShapeItem.setEnabled(
+        hasActiveEditor && ShapeClipboardOperations.canPaste(this.shapeClipboard, canvas));
     this.selectNonAnnotatedItem.setEnabled(this.fileTree.hasOpenFolder());
     this.selectByClassItem.setEnabled(this.fileTree.hasOpenFolder());
     this.searchAllClassesItem.setEnabled(this.canExportAs());
