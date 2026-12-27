@@ -1,4 +1,5 @@
 1.0.0 (SNAPSHOT)
+ - Export the current editor image as SVG with translucent named shapes
  - Copy a selected shape and paste it into the same or another open editor
  - Shape bodies move only with Shift+drag; a plain click or drag still selects the shape
  - Packaged distributions for Windows, macOS and Linux, including bundled Java archives and a Linux AppImage

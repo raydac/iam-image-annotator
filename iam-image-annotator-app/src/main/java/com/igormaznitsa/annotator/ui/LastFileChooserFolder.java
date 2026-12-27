@@ -81,6 +81,7 @@ public final class LastFileChooserFolder {
     OPEN_FOLDER,
     OPEN_IMAGE,
     EXPORT_IMAGES,
+    EXPORT_IMAGE_AS,
     SAVE_IMAGE_AS
   }
 }

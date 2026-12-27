@@ -12,6 +12,7 @@ and they can see the marked regions in any photo viewer. Reopen it in IAM to ref
 export a YOLO dataset without drawing the labels onto the training images.
 
 **[Get started](#get-started)** · [Editing tools](#editing-tools) · [Export a dataset](#export-a-dataset) ·
+[Export the current image](#export-the-current-image) ·
 [AI assistants](#connect-an-ai-assistant) · [Build from source](#build-from-source)
 
 ## Get started
@@ -146,6 +147,17 @@ destination folder. IAM includes subfolders and uses the latest edits in open ta
 YOLO exports include **clean JPEGs, text labels and `data.yaml`**. IAM skips hidden regions and targets
 an 80/20 training and validation split, keeping near-duplicate images together. Check the reported counts:
 a small set or a rare class may have no validation examples.
+
+## Export the current image
+
+Open an image, choose **File → Export image as…**, and save an SVG. You can type a file name with or
+without an extension: IAM adds `.svg` when the name has none, and asks before replacing an existing
+file. The file contains the current picture as JPEG plus the visible shapes in their fill colors at
+half transparency. Class names are stored as SVG object names and are not drawn on the image. Linked
+parts of one object are saved as a single SVG group. The menu item stays disabled until an editor tab
+is open.
+
+This is separate from **File → Export as…**, which builds a dataset from the selected tree files.
 
 <details>
 <summary><strong>Export formats, class IDs and train/validation rules</strong></summary>

@@ -15,7 +15,10 @@ import com.igormaznitsa.annotator.exporters.api.ExportProgress;
 import com.igormaznitsa.annotator.exporters.boundingyolo.BoundingYoloImageExporter;
 import com.igormaznitsa.annotator.exporters.boundingyolo.ObbYoloImageExporter;
 import com.igormaznitsa.annotator.exporters.boundingyolo.SegmentYoloImageExporter;
+import com.igormaznitsa.annotator.exporters.common.ExporterFileNames;
 import com.igormaznitsa.annotator.exporters.json.AnnotationJsonImageExporter;
+import com.igormaznitsa.annotator.exporters.svg.SvgEditorExporter;
+import com.igormaznitsa.annotator.exporters.svg.SvgExportTarget;
 import com.igormaznitsa.annotator.ui.api.TreeOperationContext;
 import com.igormaznitsa.annotator.ui.component.ProgressGlassPane;
 import com.igormaznitsa.annotator.ui.dialog.ResizeImageDialog;
@@ -143,6 +146,8 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
   private final JMenuItem saveAsItem = new JMenuItem("Save as...");
   private final JMenuItem saveAllItem = new JMenuItem("Save All");
   private final JMenuItem exportAsItem = new JMenuItem("Export as...");
+  private final JMenuItem exportImageAsItem = new JMenuItem("Export image as...");
+  private final SvgEditorExporter svgEditorExporter = new SvgEditorExporter();
   private final JMenuItem exitItem = new JMenuItem("Exit");
   private final JMenuItem undoItem = new JMenuItem("Undo");
   private final JMenuItem redoItem = new JMenuItem("Redo");
@@ -285,6 +290,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.saveAsItem.addActionListener(event -> this.saveActiveAs());
     this.saveAllItem.addActionListener(event -> this.saveAll());
     this.exportAsItem.addActionListener(event -> this.exportAs());
+    this.exportImageAsItem.addActionListener(event -> this.exportActiveImageAs());
     this.exitItem.addActionListener(event -> this.requestExit());
     file.add(openFolder);
     file.add(this.recentFoldersMenu);
@@ -295,6 +301,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     file.add(this.saveItem);
     file.add(this.saveAsItem);
     file.add(this.saveAllItem);
+    file.add(this.exportImageAsItem);
     file.addSeparator();
     file.add(this.exitItem);
     return file;
@@ -1117,6 +1124,50 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
         exception -> this.showError("Save failed: " + exception.getMessage()));
   }
 
+  private void exportActiveImageAs() {
+    final ImageCanvas canvas = this.editorTabs.activeCanvas();
+    if (canvas == null) {
+      return;
+    }
+    final EditorSession session = canvas.session();
+    final JFileChooser chooser =
+        this.fileChooserFolders.createChooser(LastFileChooserFolder.Dialog.EXPORT_IMAGE_AS);
+    chooser.setDialogTitle("Export image as...");
+    chooser.setSelectedFile(this.suggestedSvgExportPath(session).toFile());
+    chooser.setAcceptAllFileFilterUsed(true);
+    chooser.setFileFilter(new FileNameExtensionFilter("SVG", "svg"));
+    if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+      return;
+    }
+    this.fileChooserFolders.rememberSelectedFileFolder(
+        LastFileChooserFolder.Dialog.EXPORT_IMAGE_AS,
+        chooser);
+    final Path target = SvgExportTarget.resolve(chooser.getSelectedFile().toPath());
+    if (Files.exists(target)
+        && !this.confirm(
+        "Export image as...",
+        "Replace existing file " + target.getFileName() + "?")) {
+      return;
+    }
+    this.statusLabel.setText("Exporting " + target.getFileName() + "...");
+    this.runWithProgress(
+        "Exporting " + target.getFileName() + "...",
+        () -> {
+          this.svgEditorExporter.export(session, target);
+          return target;
+        },
+        exported -> this.statusLabel.setText("Exported " + exported.getFileName()),
+        exception -> this.showError("Export failed: " + exception.getMessage()));
+  }
+
+  private Path suggestedSvgExportPath(final EditorSession session) {
+    final Path defaultTarget = session.filePath().resolveSibling(
+        ExporterFileNames.replaceExtension(session.filePath(), ".svg"));
+    return this.fileChooserFolders.rememberedFolder(LastFileChooserFolder.Dialog.EXPORT_IMAGE_AS)
+        .map(folder -> folder.resolve(defaultTarget.getFileName()))
+        .orElse(defaultTarget);
+  }
+
   private Path suggestedSaveAsPath(final EditorSession session) {
     final Path defaultTarget = AllowedImageFiles.toAnnotatedPngPath(session.filePath());
     return this.fileChooserFolders.rememberedFolder(LastFileChooserFolder.Dialog.SAVE_IMAGE_AS)
@@ -1606,6 +1657,7 @@ public final class MainFrame extends JFrame implements TreeOperationContext {
     this.saveAsItem.setEnabled(hasActiveEditor);
     this.saveAllItem.setEnabled(this.workspace.hasDirtySessions());
     this.exportAsItem.setEnabled(this.canExportAs());
+    this.exportImageAsItem.setEnabled(hasActiveEditor);
     this.undoItem.setEnabled(hasActiveEditor && canvas.session().canUndo());
     this.redoItem.setEnabled(hasActiveEditor && canvas.session().canRedo());
     this.copyShapeItem.setEnabled(hasActiveEditor && ShapeClipboardOperations.canCopy(canvas));

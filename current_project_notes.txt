@@ -1,4 +1,5 @@
 ## 1. Implementation Progress
+- 2026-12-27: File > Export image as... exports the active editor as SVG: JPEG background, visible shapes with fill colors at 0.5 opacity, class names as SVG/`inkscape:label` object names (not drawn), grouped parts as one `<g>`. Disabled when no editor tab is open. Save dialog keeps a typed extension, adds `.svg` when none is entered, and asks before replacing an existing file. Dataset File > Export as... is unchanged.
 - 2026-12-27: Shape copy/paste: Edit > Copy Shape / Paste Shape (`Ctrl/Cmd+C/V`). Clipboard is shared across editor tabs. Paste into another image keeps normalized geometry, class and fill; same-image pastes offset by 16 px each time. Pasted shapes get a new key, stay unlocked, and support undo.
 - 2026-12-27: Added root `changelog.txt` in the same SNAPSHOT bullet style as other desktop projects; it collects the main user-facing changes under `1.0.0 (SNAPSHOT)`.
 - 2026-12-27: Select tool moves a shape body only on Shift+drag; click/drag without Shift still selects. Vertex and rotation handles stay unmodified. Cursor shows MOVE only while Shift is held over an unlocked body.
@@ -98,6 +99,7 @@
 - `FileTreePanel` supports programmatic multi-selection through `selectPaths(...)`; the tree is already configured for discontiguous selection.
 - `AnnotatedPng.readDocument(...)` reads only the annotation JSON chunk and avoids base/display image decode for metadata-only scans.
 - JSON export writes one file per selected annotated image; all YOLO/JSON exporters include open unsaved editor sessions and skip images with no relevant annotations instead of writing empty files.
+- SVG editor export (`SvgEditorExporter`) writes the active session only: embedded JPEG, visible shapes, fill-opacity 0.5, object names via `id` + `inkscape:label`, groups as one `<g>`. Hidden shapes are omitted. Pose is a named group of unfilled box + keypoints.
 - MainFrame tree selection scans prefer open editor session annotations before reading saved PNG metadata, so unsaved changes participate in selection/export-style operations.
 - Edit > Search all classes reuses `selectedExportableImages()` / `canExportAs()` selection rules and `readAnnotationDocument(...)` for open-session-aware class discovery.
 - MCP stdio server (`com.igormaznitsa.annotator.mcp`) redirects `System.out` to `System.err` before GUI/Swing init to guarantee clean JSON-RPC stdio framing; supports both newline-delimited JSON and `Content-Length` framing; uses `EditorMcpHost` (`SwingEditorMcpHost` running UI mutations on EDT without modal `JOptionPane` dialogs and heavy PNG/export I/O off-EDT, plus `HeadlessEditorMcpHost` for `--headless` and tests).
