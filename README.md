@@ -318,7 +318,8 @@ mvn -q -Pmcp -pl iam-image-annotator-app exec:java -Dmcp.args="--mcp -f /absolut
 
 #### 4. Stdio — Windows CLI EXE (`publish` profile)
 
-Build both Windows Launch4j executables (`-Xmx4G` embedded) with `mvn -Ppublish clean install`:
+Build both Windows Launch4j executables (`-Xmx4G` embedded) with `mvn -Ppublish clean install`. The same `publish`
+profile also builds the bundled-JRE archives listed in [Requirements & Build](#requirements--build):
 
 | Executable (`iam-image-annotator-app/target/`)   | Header                                 | Purpose                                                                              |
 |--------------------------------------------------|----------------------------------------|--------------------------------------------------------------------------------------|
@@ -397,11 +398,34 @@ Run tests only:
 mvn test
 ```
 
-Build Windows executables (desktop GUI `.exe` + console CLI/MCP `-cli.exe` via Launch4j):
+The application requires **JDK 21** or later. Distribution packages can also bundle a compatible Java runtime, so a
+separate Java install is optional.
+
+Build OS distribution packages (bundled JRE archives, Windows Launch4j `.exe` files, macOS DMG, Linux AppImage):
 
 ```bash
-mvn -Ppublish clean install
+mvn clean install -Ppublish,appimage
 ```
+
+That command writes the following artifacts under `iam-image-annotator-app/target/`:
+
+| Package                         | File                                                            |
+|---------------------------------|-----------------------------------------------------------------|
+| Cross-platform JAR              | `iam-image-annotator-app-1.0.0-SNAPSHOT.jar`                    |
+| Windows GUI EXE without JRE     | `iam-image-annotator-app-1.0.0-SNAPSHOT.exe`                    |
+| Windows CLI/MCP EXE without JRE | `iam-image-annotator-app-1.0.0-SNAPSHOT-cli.exe`                |
+| Windows archive with JRE        | `iam-image-annotator-app-1.0.0-SNAPSHOT-windows-jdk-amd64.zip`  |
+| Linux archive with JRE          | `iam-image-annotator-app-1.0.0-SNAPSHOT-linux-jdk-amd64.tar.gz` |
+| Linux AppImage                  | `iam-image-annotator-app-1.0.0-SNAPSHOT-x86_64.AppImage`        |
+| macOS DMG without JRE           | `iam-image-annotator-app-1.0.0-SNAPSHOT.dmg`                    |
+| macOS amd64 archive with JRE    | `iam-image-annotator-app-1.0.0-SNAPSHOT-macos-jdk-amd64.zip`    |
+| macOS arm64 archive with JRE    | `iam-image-annotator-app-1.0.0-SNAPSHOT-macos-jdk-aarch64.zip`  |
+
+The Windows archive with JRE contains `iamimageannotator.exe` for the desktop GUI and `iamimageannotator-cli.exe` for
+CLI/MCP stdio. Linux and macOS bundled launchers pass through CLI arguments, including `--mcp`.
+
+The `publish` profile needs network access to download BellSoft JDK images. The `appimage` profile needs `appimagetool`
+on `PATH` and the Linux JRE produced by `publish`.
 
 ---
 

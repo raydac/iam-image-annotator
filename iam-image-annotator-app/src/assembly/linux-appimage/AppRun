@@ -1,0 +1,3 @@
+#!/bin/sh
+JAVA_RUN=$APPDIR/jre/bin/java
+exec "$JAVA_RUN" -Xmx4g $JAVA_EXTRA_GFX_FLAGS -jar "$APPDIR"/iam-image-annotator-app-*.jar "$@"

@@ -17,6 +17,7 @@
         <maven.compiler.target>21</maven.compiler.target>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <app.version.raw>1.0.0</app.version.raw>
     </properties>
 
     <developers>
@@ -57,6 +58,15 @@
             <distribution>repo</distribution>
         </license>
     </licenses>
+
+    <profiles>
+        <profile>
+            <id>publish</id>
+            <modules>
+                <module>iam-image-annotator-win-launcher</module>
+            </modules>
+        </profile>
+    </profiles>
 
     <modules>
         <module>iam-image-annotator-app</module>

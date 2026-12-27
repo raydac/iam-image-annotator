@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=IAM Image Annotator
+Comment=Annotate images and embed annotations into PNG
+GenericName=IAM Image Annotator
+Terminal=false
+Type=Application
+Icon=icon
+Categories=Graphics;
+Keywords=annotate;image;yolo;png;
+StartupWMClass=IamImageAnnotator
+StartupNotify=true

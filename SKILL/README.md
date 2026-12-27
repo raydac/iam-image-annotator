@@ -107,10 +107,11 @@ Pass extra CLI flags through `-Dmcp.args` (and set `MAVEN_OPTS=-Xmx4g` for large
 
 ### 3. Windows EXE (`publish` profile)
 
-Build both Windows Launch4j executables (`-Xmx4G` is already embedded):
+Build both Windows Launch4j executables (`-Xmx4G` is already embedded). The same `publish` profile also produces
+bundled-JRE archives; add `-Pappimage` for the Linux AppImage:
 
 ```bash
-mvn -Ppublish install
+mvn -Ppublish,appimage install
 ```
 
 This produces two executables in `iam-image-annotator-app/target/`:
