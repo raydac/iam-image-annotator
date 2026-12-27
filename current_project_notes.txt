@@ -123,7 +123,7 @@
 - Release/distributive build: `mvn clean install -Ppublish,appimage`
 
 ## 8. User Advice and Recommendations
-- Use `mvn` directly on this machine for builds and tests.
+- Use `mvn` for this project, not `mvn27` or `mvn22`.
 - Keep project notes concise and update them during substantial development work.
 - Prefer Shift+drag for moving shapes so accidental body drags do not relocate annotations.
 - Copy/paste shapes with Ctrl/Cmd+C and Ctrl/Cmd+V; paste works across open editor tabs.

@@ -285,7 +285,7 @@ If `--mcp-token` is set, include `"headers": { "Authorization": "Bearer my-secre
 
 ### Start the JAR over stdio
 
-Build once with `mvn27 package`, then configure your MCP client (e.g., Cursor `.cursor/mcp.json` or Claude Desktop):
+Build once with `mvn package`, then configure your MCP client (e.g., Cursor `.cursor/mcp.json` or Claude Desktop):
 
 ```json
 {
@@ -311,15 +311,15 @@ Compile first so Maven does not write build logs to `stdout`, then launch with t
 not `exec:exec`):
 
 ```bash
-mvn27 -pl iam-image-annotator-app -am compile
-mvn27 -q -Pmcp -pl iam-image-annotator-app exec:java -Dmcp.args="--mcp -f /absolute/path/to/images"
+mvn -pl iam-image-annotator-app -am compile
+mvn -q -Pmcp -pl iam-image-annotator-app exec:java -Dmcp.args="--mcp -f /absolute/path/to/images"
 ```
 
 ```json
 {
   "mcpServers": {
     "iam-image-annotator": {
-      "command": "mvn27",
+      "command": "mvn",
       "cwd": "/absolute/path/to/iam-image-annotator",
       "env": { "MAVEN_OPTS": "-Xmx4g" },
       "args": [
@@ -333,7 +333,7 @@ mvn27 -q -Pmcp -pl iam-image-annotator-app exec:java -Dmcp.args="--mcp -f /absol
 
 ### Start the Windows console launcher over stdio
 
-Build both Windows Launch4j executables with `mvn27 -Ppublish clean install`.
+Build both Windows Launch4j executables with `mvn -Ppublish clean install`.
 Use the standalone console executable for stdio:
 
 | Executable (`iam-image-annotator-app/target/`)   | Header                                 | Purpose                                                                              |
@@ -402,25 +402,24 @@ Ready-to-use Agent Skills for operating the MCP server live in [`SKILL/`](SKILL/
 
 ## Build from source
 
-Use **JDK 21+** and **Apache Maven 3.9+**. The examples use `mvn27`, the local Maven launcher for JDK 27.
-Substitute your Maven launcher if it has a different name. From the repository root, build and start the editor:
+Use **JDK 21+** and **Apache Maven 3.9+**. From the repository root, build and start the editor:
 
 ```bash
-mvn27 clean package
+mvn clean package
 java -Xmx4g -jar iam-image-annotator-app/target/iam-image-annotator-app-1.0.0-SNAPSHOT.jar
 ```
 
 Append a folder or image path to the Java command to open it on startup. The build runs the tests;
-use `mvn27 test` to run them separately.
+use `mvn test` to run them separately.
 
 <details>
 <summary><strong>Build packages for Windows, Linux and macOS</strong></summary>
 
-Use `mvn27 clean install -Ppublish` for the archives, Windows executables and macOS DMG.
+Use `mvn clean install -Ppublish` for the archives, Windows executables and macOS DMG.
 On Linux, install `appimagetool` on your `PATH` and add the `appimage` profile to build the AppImage too:
 
 ```bash
-mvn27 clean install -Ppublish,appimage
+mvn clean install -Ppublish,appimage
 ```
 
 That command writes the following artifacts under `iam-image-annotator-app/target/`:
